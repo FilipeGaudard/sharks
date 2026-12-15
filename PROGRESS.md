@@ -42,9 +42,10 @@ Feito no fork `FilipeGaudard/sharks`, branch `arquitetura-go`. As regras do jogo
 - `go vet` e `go test ./...` passando, incluindo testes de API contra um Postgres real.
 - Partida completa no servidor real com 1 jogador por script HTTP e 3 bots: 3 empresas em 91 s, com o agendador avançando as fases.
 - Imagem Docker construída; servidor respondeu em `/healthz`, entregou o frontend e a lista de salas.
+- Conferido no navegador (Chrome), com o servidor entregando o frontend: criar sala, lobby atualizando pelo WebSocket, bots, partida de 3 empresas até o ranking, recarregar a página no meio da partida, queda e volta do servidor (o aviso aparece e a conexão volta em cerca de 1,5 s) e "jogar de novo".
 
 **Pendente**
-- Conferir as telas no navegador (lobby, partida, reconexão do WebSocket).
+- Jogar com dois ou mais humanos, em abas e em máquinas diferentes.
 - Publicar em algum host e testar entre redes diferentes.
 - Limite de requisições; suporte a mais de uma instância do servidor.
 - Regras da v2 (`docs/GAMEPLAY-V2.md`).

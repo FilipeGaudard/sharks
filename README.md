@@ -174,7 +174,7 @@ O `ARQUITETURA.md` descreve o destino (esquema e API para as regras da v2). O c�
 
 ## O que falta
 
-- **Teste no navegador.** A API e uma partida inteira foram verificadas por testes e por um script HTTP. As telas não foram conferidas à mão depois da troca do transporte.
+- **Teste com vários humanos.** No navegador foi conferida uma partida de um jogador contra três bots. Falta jogar com duas ou mais pessoas, em abas e em máquinas diferentes.
 - **Deploy.** Não há ambiente publicado. A imagem Docker foi construída e testada localmente.
 - **Limite de requisições** por IP e por sessão.
 - **Mais de uma instância do servidor.** O hub WebSocket vive na memória de um processo. Para escalar na horizontal, falta avisar as outras instâncias (por exemplo com `LISTEN/NOTIFY`).
