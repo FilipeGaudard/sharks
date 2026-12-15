@@ -356,7 +356,7 @@ func PlayAgain(s *State, me *Player, now time.Time) error {
 	return nil
 }
 
-var botNames = []string{"Bot Barracuda", "Bot Martelo", "Bot Tintureira", "Bot Byte Branco", "Bot Arraia", "Bot Moreia", "Bot Baleia Azul", "Bot Piranha", "Bot Megalodon", "Bot Peixe-Espada"}
+var botNames = []string{"Bot Barracuda", "Bot Martelo", "Bot Tintureira", "Bot Byte Branco", "Bot Arraia", "Bot Moreia", "Bot Baleia Azul", "Bot Piranha", "Bot Megalodon", "Bot Peixe-Espada", "Bot Tubarão-Tigre", "Bot Cação", "Bot Anequim", "Bot Raia-Manta", "Bot Garoupa", "Bot Marlim"}
 
 // BotLevels são os níveis de habilidade dos bots.
 var BotLevels = []string{"facil", "medio", "dificil"}

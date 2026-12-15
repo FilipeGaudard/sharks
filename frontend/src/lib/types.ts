@@ -75,6 +75,7 @@ export interface Company {
   city: string
   product: string
   story: string
+  pitch: string
   stage: Stage
   stage_label: string
   revenue: number

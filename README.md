@@ -191,5 +191,5 @@ Da v2, ainda não foram implementados:
 Fora das regras:
 
 - **Teste com vários humanos.** No navegador foi conferida uma partida de um jogador contra três bots. Falta jogar com duas ou mais pessoas.
-- **Balanceamento fino.** Os números são calibragem inicial. No relatório dos testes os bots terminam perto da linha do dinheiro parado (difícil um pouco acima, fácil um pouco abaixo); só partidas com gente de verdade dirão se está divertido.
+- **Balanceamento fino.** Os números são calibragem inicial. Em 3.000 partidas simuladas, os três níveis de bot terminam praticamente iguais, 2% a 3% acima do dinheiro parado: hoje o nível muda o comportamento do bot, mas não o resultado. Só partidas com gente de verdade dirão se está divertido.
 - **Deploy**, **limite de requisições** e **mais de uma instância do servidor** (o hub WebSocket vive na memória de um processo).

@@ -36,17 +36,17 @@ func rollEvent(h CompanyHidden, f Fin, r Rand) *simEvent {
 		[]float64{1.0, 1.2, wClientes, wConc, 1.0, wCrise})
 	switch kind {
 	case "viral":
-		return &simEvent{kind, "A empresa viralizou nas redes!", rnd(r, 0.20, 0.45), 0, 0}
+		return &simEvent{kind, say(r, "A empresa viralizou nas redes!", "Um vídeo de um cliente rodou o país.", "Saiu numa reportagem de TV e os pedidos explodiram."), rnd(r, 0.20, 0.45), 0, 0}
 	case "contrato":
-		return &simEvent{kind, "Fechou um grande contrato!", rnd(r, 0.12, 0.28), 0, 0}
+		return &simEvent{kind, say(r, "Fechou um grande contrato!", "Entrou numa grande rede de varejo.", "Ganhou uma licitação importante."), rnd(r, 0.12, 0.28), 0, 0}
 	case "clientes":
-		return &simEvent{kind, "Perdeu um cliente importante.", -rnd(r, 0.08, 0.12+float64(h.Concentration)/250), 0, 0}
+		return &simEvent{kind, say(r, "Perdeu um cliente importante.", "O maior cliente trocou de fornecedor.", "Um contrato grande não foi renovado."), -rnd(r, 0.08, 0.12+float64(h.Concentration)/250), 0, 0}
 	case "concorrente":
-		return &simEvent{kind, "Um concorrente forte entrou no mercado.", -rnd(r, 0.08, 0.20), -0.03, 0}
+		return &simEvent{kind, say(r, "Um concorrente forte entrou no mercado.", "Uma gigante lançou um produto parecido, mais barato.", "Um concorrente bem capitalizado abriu ao lado."), -rnd(r, 0.08, 0.20), -0.03, 0}
 	case "custos":
-		return &simEvent{kind, "Os custos dos insumos subiram.", 0, -rnd(r, 0.03, 0.06), 0}
+		return &simEvent{kind, say(r, "Os custos dos insumos subiram.", "O principal fornecedor reajustou os preços.", "O frete e a matéria-prima ficaram mais caros."), 0, -rnd(r, 0.03, 0.06), 0}
 	}
-	return &simEvent{kind, "Aperto de caixa: fornecedores e banco cobraram juntos.", 0, 0, rnd(r, 0.08, 0.18)}
+	return &simEvent{kind, say(r, "Aperto de caixa: fornecedores e banco cobraram juntos.", "Um cliente grande atrasou o pagamento e o caixa secou.", "Uma multa inesperada levou parte do caixa."), 0, 0, rnd(r, 0.08, 0.18)}
 }
 
 // stepYear avança um ano. Devolve os dividendos distribuídos e o crescimento realizado.

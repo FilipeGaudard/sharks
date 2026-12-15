@@ -71,3 +71,12 @@ No branch `arquitetura-go`. As regras da v0.3 foram substituídas.
 **Pendente**
 - Royalty, empréstimo, dupla, relâmpago, due diligence, temporadas, ações de sócio, cenário econômico e momentos de programa.
 - Partidas com gente de verdade para ajustar o balanceamento.
+
+## 2026-12-15 — fork: mais conteúdo
+
+- Produtos: de 6 para 14 por segmento (84 no total). Mais nomes de fundador, cidades, começos e objetivos de história, e nomes de bot.
+- Respostas: cada resposta tem duas ou três redações; as reações de afinidade passaram de 9 para 18; os eventos de mercado têm três textos cada.
+- Pitch gerado no servidor, com abertura e fechamento que mudam conforme o perfil do fundador. É a primeira pista do perfil.
+- A lista de riscos da v0.3, que não era mais usada, foi removida.
+
+**Correção do balanceamento.** Os números do registro anterior (fácil 1,00; médio 1,02; difícil 1,03) vinham de 200 partidas e eram ruído. Em 3.000 partidas: fácil 1,02; médio 1,02; difícil 1,03; jogador ao acaso 0,91. Os níveis de bot ainda não se distinguem pelo resultado.

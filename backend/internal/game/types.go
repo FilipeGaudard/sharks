@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"math"
 	"sort"
+	"strings"
 	"time"
 )
 
@@ -168,6 +169,7 @@ type CompanyPub struct {
 	City          string  `json:"city"`
 	Product       string  `json:"product"`
 	Story         string  `json:"story"`
+	Pitch         string  `json:"pitch"` // a fala de abertura; o jeito de falar dá pistas do perfil
 	Stage         string  `json:"stage"`
 	StageLabel    string  `json:"stage_label"`
 	Revenue       int64   `json:"revenue"`      // últimos 12 meses
@@ -384,7 +386,7 @@ func pct(v float64) string {
 	if v == math.Trunc(v) {
 		return fmt.Sprintf("%d", int64(v))
 	}
-	return fmt.Sprintf("%.1f", v)
+	return strings.Replace(fmt.Sprintf("%.1f", v), ".", ",", 1) // vírgula decimal, como se escreve em português
 }
 
 func (s *State) log(now time.Time, kind, format string, a ...any) {

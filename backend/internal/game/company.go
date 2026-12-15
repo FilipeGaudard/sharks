@@ -308,6 +308,7 @@ func genCompany(s *State, idx int, segment string, capital int64, r Rand) *Compa
 		Rounds: 2, Twists: []Twist{},
 	}
 	fillPub(c, shown)
+	c.Pub.Pitch = pitchText(c, r)
 	return c
 }
 
@@ -324,4 +325,41 @@ func genCompanies(s *State, r Rand) {
 	for i := 0; i < n; i++ {
 		s.Companies = append(s.Companies, genCompany(s, i, chosen[i], s.Room.Settings.Capital, r))
 	}
+}
+
+// ---------------------------------------------------------------------
+// O pitch
+// ---------------------------------------------------------------------
+
+// pitchOpen e pitchClose: cada perfil de fundador tem o seu jeito de abrir e
+// de fechar o pitch. É a primeira pista que o jogador recebe sobre com quem está lidando.
+var pitchOpen = map[string][]string{
+	"pe_no_chao":  {"Boa noite, Sharks. Trouxe os números na ponta do lápis.", "Olá, Sharks. Vou direto ao que interessa.", "Sharks, obrigado pelo tempo. Serei objetivo."},
+	"sonhador":    {"Sharks, eu trouxe o futuro!", "Sharks, preparem-se: isto vai mudar o mundo.", "Olá, Sharks! Imaginem um país inteiro usando o que eu criei."},
+	"teimoso":     {"Sharks, eu sei exatamente o que tenho nas mãos.", "Boa noite. Construí isto sozinho e sei quanto vale.", "Sharks, não vim pedir favor. Vim oferecer um negócio."},
+	"desesperado": {"Sharks, vocês são a minha última parada.", "Boa noite, Sharks. Eu preciso muito desta chance.", "Sharks, obrigado por me receberem. De verdade."},
+	"vendedor":    {"Sharks, preparem os talões de cheque!", "Sharks, vocês nunca viram números como os meus.", "Boa noite, Sharks! Hoje alguém aqui vai fazer o negócio da vida."},
+}
+
+var pitchClose = map[string][]string{
+	"pe_no_chao":  {"Os números estão na ficha. Perguntem o que quiserem.", "É um pedido justo por um negócio sólido.", "Quem quer analisar comigo?"},
+	"sonhador":    {"Quem vem construir essa história comigo?", "Daqui a cinco anos todos vão lembrar deste dia.", "Vamos fazer história juntos?"},
+	"teimoso":     {"O preço está dado. Quem entende de negócio, entra.", "Não estou aqui para regatear.", "Quem enxergar o valor, fale agora."},
+	"desesperado": {"Qualquer um de vocês faria toda a diferença.", "Estou aberto a ouvir o que vocês tiverem a dizer.", "Me ajudem a não deixar isto morrer."},
+	"vendedor":    {"Essa é a chance de vocês. Quem vai ser o primeiro?", "Quem piscar, perde!", "Só tenho espaço para um Shark. Quem vai ser?"},
+}
+
+var pitchSales = map[string][]string{
+	"ideia":       {"Ainda estamos começando a vender, mas o mercado é enorme.", "O produto está quase pronto e já tenho os primeiros interessados."},
+	"tracao":      {"As vendas começaram e não param de subir.", "Estamos no começo, mas cada mês é melhor que o anterior."},
+	"crescimento": {"Já temos uma operação de verdade e crescemos todo ano.", "O negócio provou que funciona. Agora é escala."},
+	"lucrativa":   {"É uma empresa madura, que dá lucro todo mês.", "A operação se paga há anos e distribui resultado."},
+	"apuros":      {"O negócio é bom, mas as dívidas estão apertando.", "Temos clientes e temos história. O que falta é fôlego."},
+}
+
+func pitchText(c *Company, r Rand) string {
+	p := c.Pub
+	return fmt.Sprintf("%s Meu nome é %s e esta é a %s: %s. %s Estou pedindo %s por %s%% da empresa. %s",
+		say(r, pitchOpen[c.Hidden.Profile]...), p.Founder, p.Name, p.Product, say(r, pitchSales[p.Stage]...),
+		Brl(p.AskAmount), pct(p.AskPercent), say(r, pitchClose[c.Hidden.Profile]...))
 }
