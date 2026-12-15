@@ -29,3 +29,22 @@
 - Chat/emotes na mesa.
 - Limpeza automática de salas antigas (pg_cron).
 - Mais variedade de perguntas e eventos.
+
+## 2026-12-15 — fork: arquitetura Go + React + PostgreSQL
+
+Feito no fork `FilipeGaudard/sharks`, branch `arquitetura-go`. As regras do jogo continuam as da v0.3.
+
+**Feito e verificado**
+- Regras portadas do PL/pgSQL para Go (`backend/internal/game`), sem dependência de banco ou rede.
+- Servidor Go com API REST, WebSocket (estado enviado a cada mudança) e agendador (prazos, bots, líder ausente, limpeza de salas).
+- PostgreSQL só como armazenamento; migrações embutidas no binário.
+- Frontend movido para `frontend/`, falando com a API. Removidos o modo P2P, o PGlite e o cliente Supabase (o pacote JS caiu para 279 KB).
+- `go vet` e `go test ./...` passando, incluindo testes de API contra um Postgres real.
+- Partida completa no servidor real com 1 jogador por script HTTP e 3 bots: 3 empresas em 91 s, com o agendador avançando as fases.
+- Imagem Docker construída; servidor respondeu em `/healthz`, entregou o frontend e a lista de salas.
+
+**Pendente**
+- Conferir as telas no navegador (lobby, partida, reconexão do WebSocket).
+- Publicar em algum host e testar entre redes diferentes.
+- Limite de requisições; suporte a mais de uma instância do servidor.
+- Regras da v2 (`docs/GAMEPLAY-V2.md`).
