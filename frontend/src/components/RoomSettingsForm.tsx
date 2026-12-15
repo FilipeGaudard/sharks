@@ -38,19 +38,19 @@ export function RoomSettingsForm({ value, onChange, disabled }: { value: RoomFor
       </label>
       <label>
         <span className="label">Empresas na partida: {s.companies}</span>
-        <input type="range" min={3} max={12} value={s.companies} onChange={(e) => setS({ companies: Number(e.target.value) })} />
+        <input type="range" min={6} max={12} value={s.companies} onChange={(e) => setS({ companies: Number(e.target.value) })} />
       </label>
       <label>
         <span className="label">Tempo de pitch: {s.pitch_time}s</span>
         <input type="range" min={15} max={120} step={5} value={s.pitch_time} onChange={(e) => setS({ pitch_time: Number(e.target.value) })} />
       </label>
       <label>
-        <span className="label">Tempo por pergunta: {s.question_time}s</span>
-        <input type="range" min={10} max={60} step={5} value={s.question_time} onChange={(e) => setS({ question_time: Number(e.target.value) })} />
+        <span className="label">Tempo de perguntas: {s.question_time}s</span>
+        <input type="range" min={20} max={120} step={5} value={s.question_time} onChange={(e) => setS({ question_time: Number(e.target.value) })} />
       </label>
       <label>
-        <span className="label">Tempo de leilão: {s.auction_time}s</span>
-        <input type="range" min={20} max={120} step={5} value={s.auction_time} onChange={(e) => setS({ auction_time: Number(e.target.value) })} />
+        <span className="label">Tempo da 1ª rodada: {s.auction_time}s</span>
+        <input type="range" min={15} max={90} step={5} value={s.auction_time} onChange={(e) => setS({ auction_time: Number(e.target.value) })} />
       </label>
       <label>
         <span className="label">Velocidade da simulação</span>
@@ -59,10 +59,6 @@ export function RoomSettingsForm({ value, onChange, disabled }: { value: RoomFor
           <option value="normal">Normal (30s)</option>
           <option value="rapida">Rápida (16s)</option>
         </select>
-      </label>
-      <label className="sm:col-span-2 flex items-center gap-3 cursor-pointer">
-        <input type="checkbox" className="w-5 h-5 accent-[#f5c542]" checked={s.secret_bids} onChange={(e) => setS({ secret_bids: e.target.checked })} />
-        <span>Propostas secretas (só são reveladas quando o leilão fecha)</span>
       </label>
     </fieldset>
   )

@@ -63,37 +63,52 @@ type state struct {
 	Room   struct {
 		ID, Code, Status string
 		PhaseSeq         int      `json:"phase_seq"`
-		LeaderID         string   `json:"leader_id"`
 		CurrentIdx       int      `json:"current_idx"`
-		QuestionTurn     int      `json:"question_turn"`
-		QuestionOrder    []string `json:"question_order"`
+		Round            int      `json:"round"`
+		Passed           []string `json:"passed"`
+		ExclusiveID      string   `json:"exclusive_id"`
 		Counter          *struct {
 			PlayerID string `json:"player_id"`
 		} `json:"counter"`
+		Reply *struct {
+			Lines []struct {
+				PlayerID string `json:"player_id"`
+				Kind     string
+				Amount   int64
+				Percent  float64
+			}
+		} `json:"reply"`
 	} `json:"room"`
 	Me      string `json:"me"`
 	Players []struct {
 		ID, Nickname string
 		Cash         int64
+		Tokens       float64
 		IsBot        bool `json:"is_bot"`
 		Specialty    *string
+		Style        *string
 	} `json:"players"`
 	Companies []struct {
 		Idx        int
-		AskAmount  int64 `json:"ask_amount"`
-		AskPercent int   `json:"ask_percent"`
+		AskAmount  int64   `json:"ask_amount"`
+		AskPercent float64 `json:"ask_percent"`
 		Status     string
 		Sim        json.RawMessage
 	} `json:"companies"`
 	Questions []struct {
 		CompanyIdx int    `json:"company_idx"`
 		PlayerID   string `json:"player_id"`
-		Options    []struct{ Key string }
+		Answer     string
 	} `json:"questions"`
 	Offers []struct {
 		PlayerID string `json:"player_id"`
-		Amount   *int64
+		Acted    bool
+		Out      bool
 	} `json:"offers"`
+	Results []struct {
+		PlayerID string `json:"player_id"`
+		Final    int64
+	} `json:"results"`
 	Feed []struct{ ID int64 } `json:"feed"`
 }
 
@@ -219,7 +234,7 @@ func TestFullGameOverHTTP(t *testing.T) {
 	e := setup(t)
 	var a service.JoinResult
 	e.ok("POST", "/api/rooms", "", map[string]any{"nickname": "Ana", "name": "Partida", "max_players": 4,
-		"settings": map[string]any{"companies": 4, "secret_bids": true}}, &a)
+		"settings": map[string]any{"companies": 6}}, &a)
 	room := "/api/rooms/" + a.RoomID
 
 	ctx, cancel := context.WithCancel(context.Background())
@@ -231,7 +246,7 @@ func TestFullGameOverHTTP(t *testing.T) {
 	defer ws.CloseNow()
 	ws.SetReadLimit(1 << 20)
 	ws.Write(ctx, websocket.MessageText, []byte(`{"type":"auth","token":"`+a.Token+`"}`))
-	pushed := make(chan string, 1000)
+	pushed := make(chan string, 4000)
 	go func() {
 		for {
 			_, raw, err := ws.Read(ctx)
@@ -243,8 +258,10 @@ func TestFullGameOverHTTP(t *testing.T) {
 				State struct{ Room struct{ Status string } }
 			}
 			json.Unmarshal(raw, &m)
-			if strings.Contains(string(raw), `"fair"`) || strings.Contains(string(raw), `"flex"`) {
-				t.Error("o WebSocket enviou atributos escondidos")
+			for _, secret := range []string{`"floor_pre"`, `"fair_pre"`, `"profile"`, `"mood"`, `"queue"`} {
+				if strings.Contains(string(raw), secret) {
+					t.Errorf("o WebSocket enviou o dado escondido %s", secret)
+				}
 			}
 			pushed <- m.State.Room.Status
 		}
@@ -255,53 +272,93 @@ func TestFullGameOverHTTP(t *testing.T) {
 		t.Fatal("o WebSocket não enviou o estado inicial")
 	}
 
-	for i := 0; i < 3; i++ {
-		e.ok("POST", room+"/bots", a.Token, nil, nil)
+	for _, level := range []string{"facil", "medio", "dificil"} {
+		e.ok("POST", room+"/bots", a.Token, map[string]any{"level": level}, nil)
 	}
 	var st state
 	e.ok("POST", room+"/start", a.Token, nil, &st)
 	e.fails("POST", "/api/rooms/join", "", map[string]any{"code": a.Code, "nickname": "Tarde"}, 409, "game_started")
+	e.fails("POST", room+"/offer", a.Token, map[string]any{"action": "offer", "amount": 1000, "percent": 10}, 409, "wrong_phase")
 
-	seenFeed := map[int64]bool{}
+	asked := map[int]bool{}
 	for step := 0; st.Room.Status != "results"; step++ {
-		if step > 2000 {
+		if step > 3000 {
 			t.Fatalf("a partida não terminou; parou em %s", st.Room.Status)
 		}
 		e.advance(time.Second)
+		var me struct {
+			Cash   int64
+			Tokens float64
+			Ready  bool
+		}
+		for _, p := range st.Players {
+			if p.ID == st.Me {
+				me.Cash, me.Tokens, me.Ready = p.Cash, p.Tokens, p.Specialty != nil && p.Style != nil
+			}
+		}
 		switch st.Room.Status {
 		case "specialty":
-			for _, p := range st.Players {
-				if p.ID == st.Me && p.Specialty == nil {
-					for _, seg := range []string{"varejo", "tecnologia", "alimentacao", "imobiliario", "moda", "financas"} {
-						if status, _ := e.call("POST", room+"/specialty", a.Token, map[string]any{"specialty": seg}, &st); status == 200 {
-							break
-						}
+			if !me.Ready {
+				for _, seg := range []string{"varejo", "tecnologia", "alimentacao", "imobiliario", "moda", "financas"} {
+					if status, _ := e.call("POST", room+"/specialty", a.Token, map[string]any{"specialty": seg}, &st); status == 200 {
+						break
 					}
 				}
+				e.fails("POST", room+"/specialty", a.Token, map[string]any{"style": "palhaço"}, 400, "invalid_input")
+				e.ok("POST", room+"/specialty", a.Token, map[string]any{"style": "mentor"}, &st)
 			}
 		case "pitch", "verdict", "portfolio":
 			e.ok("POST", room+"/ack", a.Token, map[string]any{"seq": st.Room.PhaseSeq}, &st)
 		case "questions":
-			if st.Room.QuestionTurn < len(st.Room.QuestionOrder) && st.Room.QuestionOrder[st.Room.QuestionTurn] == st.Me {
-				for _, q := range st.Questions {
-					if q.PlayerID == st.Me && q.CompanyIdx == st.Room.CurrentIdx && len(q.Options) > 0 {
-						e.ok("POST", room+"/question", a.Token, map[string]any{"key": q.Options[0].Key}, &st)
+			passed := false
+			for _, id := range st.Room.Passed {
+				passed = passed || id == st.Me
+			}
+			if !passed {
+				if !asked[st.Room.CurrentIdx] {
+					asked[st.Room.CurrentIdx] = true
+					before := me.Tokens
+					// o tema pode já ter sido perguntado por um bot; nesse caso a ficha não é gasta
+					if status, _ := e.call("POST", room+"/question", a.Token, map[string]any{"theme": "uso", "tone": "acolhedor"}, &st); status == 200 {
+						for _, p := range st.Players {
+							if p.ID == st.Me && p.Tokens != before-1 {
+								t.Fatalf("a pergunta no tom do estilo deveria custar 1 ficha: %.1f → %.1f", before, p.Tokens)
+							}
+						}
 					}
+				}
+				e.ok("POST", room+"/questions/done", a.Token, nil, &st)
+			}
+		case "exclusive":
+			if st.Room.ExclusiveID == st.Me {
+				c := st.Companies[len(st.Companies)-1]
+				if status, _ := e.call("POST", room+"/offer", a.Token, map[string]any{"action": "offer", "amount": c.AskAmount, "percent": c.AskPercent * 1.3}, &st); status != 200 {
+					e.ok("POST", room+"/offer", a.Token, map[string]any{"action": "out"}, &st)
 				}
 			}
 		case "auction":
-			mine := false
+			acted := false
 			for _, o := range st.Offers {
-				if o.PlayerID == st.Me {
-					mine = true
-				} else if o.Amount != nil {
-					t.Fatal("proposta secreta de outro jogador veio na resposta")
+				if o.PlayerID == st.Me && (o.Acted || o.Out) {
+					acted = true
 				}
 			}
-			if !mine {
+			if !acted {
 				c := st.Companies[len(st.Companies)-1]
-				e.fails("POST", room+"/offer", a.Token, map[string]any{"amount": 999999999, "percent": 10}, 409, "insufficient_cash")
-				e.ok("POST", room+"/offer", a.Token, map[string]any{"amount": c.AskAmount, "percent": float64(c.AskPercent) * 1.2}, &st)
+				body := map[string]any{"action": "offer", "amount": c.AskAmount, "percent": c.AskPercent * 1.5}
+				if st.Room.Reply != nil {
+					for _, l := range st.Room.Reply.Lines {
+						if l.PlayerID == st.Me && l.Kind == "counter" {
+							body = map[string]any{"action": "offer", "amount": l.Amount, "percent": l.Percent}
+						}
+					}
+				}
+				if me.Cash < c.AskAmount {
+					body = map[string]any{"action": "out"}
+				} else {
+					e.fails("POST", room+"/offer", a.Token, map[string]any{"action": "offer", "amount": 999999999, "percent": 10}, 409, "insufficient_cash")
+				}
+				e.ok("POST", room+"/offer", a.Token, body, &st)
 			}
 		case "counter":
 			if st.Room.Counter != nil && st.Room.Counter.PlayerID == st.Me {
@@ -317,7 +374,6 @@ func TestFullGameOverHTTP(t *testing.T) {
 			if f.ID == 0 {
 				t.Fatal("mensagem do feed sem id")
 			}
-			seenFeed[f.ID] = true
 		}
 		for _, p := range st.Players {
 			if p.Cash < 0 {
@@ -326,13 +382,16 @@ func TestFullGameOverHTTP(t *testing.T) {
 		}
 	}
 
-	if len(st.Companies) != 4 {
-		t.Fatalf("esperava 4 empresas no resultado, há %d", len(st.Companies))
+	if len(st.Companies) != 6 || len(st.Results) != 4 {
+		t.Fatalf("resultado incompleto: %d empresas, %d jogadores", len(st.Companies), len(st.Results))
 	}
 	for _, c := range st.Companies {
 		if len(c.Sim) == 0 || string(c.Sim) == "null" {
 			t.Fatal("empresa sem simulação no resultado")
 		}
+	}
+	if len(st.Questions) == 0 {
+		t.Fatal("ninguém fez pergunta na partida inteira")
 	}
 	statuses := map[string]bool{}
 	for len(pushed) > 0 {
@@ -346,7 +405,7 @@ func TestFullGameOverHTTP(t *testing.T) {
 
 	// jogar de novo volta ao lobby e apaga a partida
 	e.ok("POST", room+"/play-again", a.Token, nil, &st)
-	if st.Room.Status != "lobby" || len(st.Companies) != 0 {
+	if st.Room.Status != "lobby" || len(st.Companies) != 0 || len(st.Results) != 0 {
 		t.Fatalf("jogar de novo não limpou a sala: %s, %d empresas", st.Room.Status, len(st.Companies))
 	}
 

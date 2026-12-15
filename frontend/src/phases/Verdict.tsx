@@ -2,7 +2,7 @@ import type { PhaseProps } from '../screens/Game'
 import { Panel, SharkAvatar } from '../components/pixel'
 import { CompanyHeader } from '../components/CompanyCard'
 import { Stage } from './Pitch'
-import { brl } from '../lib/format'
+import { brl, pct } from '../lib/format'
 
 export function VerdictPhase({ s, act, busy }: PhaseProps) {
   const c = s.companies[s.room.current_idx]
@@ -25,7 +25,7 @@ export function VerdictPhase({ s, act, busy }: PhaseProps) {
             <div className="font-pixel text-2xl text-money">🤝 NEGÓCIO FECHADO!</div>
             <div className="flex items-center justify-center gap-3 mt-3">
               {winner && <SharkAvatar skin={winner.avatar} size={64} className="anim-bob" />}
-              <div className="text-2xl"><b className="text-gold">{v.nickname}</b> investiu <b className="text-money">{brl(v.amount)}</b> por <b>{v.percent}%</b></div>
+              <div className="text-2xl"><b className="text-gold">{v.nickname}</b> investiu <b className="text-money">{brl(v.amount)}</b> por <b>{pct(v.percent)}%</b></div>
             </div>
           </div>
         ) : (
@@ -33,7 +33,7 @@ export function VerdictPhase({ s, act, busy }: PhaseProps) {
         )}
         <p className="text-muted text-xl">{v.note}</p>
       </Panel>
-      <Panel title="Ofertas reveladas">
+      <Panel title="Ofertas na mesa">
         {s.offers.length === 0 ? <p className="text-muted">Ninguém fez oferta.</p> : (
           <ul className="space-y-1">
             {s.offers.map((o) => {
@@ -42,13 +42,16 @@ export function VerdictPhase({ s, act, busy }: PhaseProps) {
                 <li key={o.player_id} className="flex items-center gap-2">
                   <SharkAvatar skin={p?.avatar ?? 0} size={28} />
                   <span className="flex-1">{p?.nickname}</span>
-                  <span className={o.amount ? 'text-money' : 'text-muted'}>{o.amount ? `${brl(o.amount)} por ${o.percent}% (valuation ${brl((Number(o.amount) * 100) / Number(o.percent))})` : 'fora'}</span>
+                  <span className={o.amount ? 'text-money' : 'text-muted'}>
+                    {o.amount && o.percent ? `${brl(o.amount)} por ${pct(o.percent)}% (empresa a ${brl((o.amount * 100) / o.percent - o.amount)})` : o.out ? 'fora' : 'sem oferta'}
+                  </span>
                 </li>
               )
             })}
           </ul>
         )}
-        <button className="btn mt-4" disabled={busy || me?.acked} onClick={() => void act('ack_phase', { p_seq: s.room.phase_seq })}>
+        <p className="text-lg text-muted mt-3">Nem sempre vence o maior valor: simpatia e segmento também contam.</p>
+        <button className="btn mt-3" disabled={busy || me?.acked} onClick={() => void act('ack_phase', { p_seq: s.room.phase_seq })}>
           {me?.acked ? '✔ Aguardando...' : last ? 'Ver carteiras ▶' : 'Próximo pitch ▶'}
         </button>
       </Panel>

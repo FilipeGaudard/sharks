@@ -49,3 +49,25 @@ Feito no fork `FilipeGaudard/sharks`, branch `arquitetura-go`. As regras do jogo
 - Publicar em algum host e testar entre redes diferentes.
 - Limite de requisições; suporte a mais de uma instância do servidor.
 - Regras da v2 (`docs/GAMEPLAY-V2.md`).
+
+## 2026-12-15 — fork: núcleo das regras v2
+
+No branch `arquitetura-go`. As regras da v0.3 foram substituídas.
+
+**Feito e verificado**
+- Empresa com ficha financeira (DRE e balanço resumidos), cinco estágios, valuation por múltiplos do segmento, pedido e piso do fundador.
+- Shark com especialidade, estilo e reputação.
+- Perguntas com tema e tom, fichas para a partida, pista de afinidade na resposta e sete reviravoltas que mudam o fluxo.
+- Score do empreendedor (valor × afinidade pessoal × afinidade de nicho × humor do dia), negociação em 1 a 3 rodadas, contraproposta e consulta à segunda melhor oferta.
+- Simulação de 4 anos por caixa, com dividendos, falência, aquisição e pontuação que separa dinheiro realizado de papel.
+- Bots em três níveis, sem acesso a dados escondidos.
+- Telas refeitas: montar o Shark, ficha com medidores e extrato, perguntas, negociação, simulação e ranking.
+- `go test ./...` passando (200 partidas simuladas, score, reviravoltas, segredos e API com Postgres real). Uma partida completa jogada no Chrome contra três bots.
+
+**Balanceamento (200 partidas simuladas)**
+- Patrimônio final sobre o dinheiro parado: bot fácil 1,00; médio 1,02; difícil 1,03; jogador ao acaso 0,94.
+- 90% das empresas fecham negócio; das vendidas, 8% quebram e 15% são adquiridas.
+
+**Pendente**
+- Royalty, empréstimo, dupla, relâmpago, due diligence, temporadas, ações de sócio, cenário econômico e momentos de programa.
+- Partidas com gente de verdade para ajustar o balanceamento.

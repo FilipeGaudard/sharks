@@ -3,98 +3,159 @@ package game
 import (
 	"fmt"
 	"math"
-	"strings"
 )
 
-// Segments são os seis segmentos de empresa e de especialidade.
-var Segments = []string{"varejo", "tecnologia", "alimentacao", "imobiliario", "moda", "financas"}
+// ---------------------------------------------------------------------
+// Economia dos segmentos e valuation
+// ---------------------------------------------------------------------
 
-func validSegment(s string) bool {
-	for _, x := range Segments {
-		if x == s {
-			return true
-		}
-	}
-	return false
+// segEcon descreve a economia de um segmento. São números de calibragem do
+// jogo, escolhidos para parecer plausíveis; não são dados de mercado.
+type segEcon struct {
+	gmLo, gmHi float64 // margem bruta
+	wc         float64 // capital de giro: parte do crescimento da receita que fica presa
+	mLo, mHi   float64 // múltiplo de receita
+	eLo, eHi   float64 // múltiplo de EBITDA
 }
 
-func SegLabel(s string) string {
+var econ = map[string]segEcon{
+	"tecnologia":  {0.65, 0.85, 0.02, 2.5, 7.0, 10, 18},
+	"financas":    {0.40, 0.70, 0.08, 2.0, 5.0, 8, 14},
+	"moda":        {0.45, 0.65, 0.18, 0.8, 2.2, 5, 9},
+	"alimentacao": {0.35, 0.60, 0.10, 0.8, 2.0, 5, 9},
+	"imobiliario": {0.25, 0.45, 0.25, 1.0, 3.0, 6, 10},
+	"varejo":      {0.20, 0.40, 0.15, 0.4, 1.2, 4, 7},
+}
+
+func stageLabel(s string) string {
 	switch s {
-	case "varejo":
-		return "Varejo"
-	case "tecnologia":
-		return "Tecnologia"
-	case "alimentacao":
-		return "Alimentação"
-	case "imobiliario":
-		return "Imobiliário"
-	case "moda":
-		return "Moda"
-	case "financas":
-		return "Finanças"
+	case "ideia":
+		return "Ideia"
+	case "tracao":
+		return "Tração"
+	case "crescimento":
+		return "Crescimento"
+	case "lucrativa":
+		return "Lucrativa"
+	case "apuros":
+		return "Em apuros"
 	}
 	return s
 }
 
-type segData struct {
-	pre, suf, prod []string
-	custLo, custHi int
+// revMultiple é o múltiplo de receita que o mercado paga: sobe com o
+// crescimento e com a margem bruta, dentro da faixa do segmento.
+func revMultiple(seg string, growth, gm, boost float64) float64 {
+	e := econ[seg]
+	gmPos := 0.5
+	if e.gmHi > e.gmLo {
+		gmPos = clamp((gm-e.gmLo)/(e.gmHi-e.gmLo), 0, 1)
+	}
+	score := clamp(0.6*clamp(growth/0.6, 0, 1)+0.4*gmPos, 0, 1)
+	return (e.mLo + (e.mHi-e.mLo)*score) * boost
 }
 
-var segInfo = map[string]segData{
-	"varejo": {
-		pre:    []string{"Mega", "Super", "Clube", "Rede", "Mercado", "Empório", "Loja", "Casa", "Ponto", "Bazar"},
-		suf:    []string{"Bairro", "Já", "Total", "Fácil", "Popular", "Express", "do Povo", "Center", "Mais", "Brasil"},
-		prod:   []string{"mercadinho autônomo em condomínios", "loja de utilidades com entrega em 1 hora", "rede de minimercados de bairro", "marketplace de produtos usados", "máquina de venda automática de itens de farmácia", "loja de pet shop com assinatura de ração"},
-		custLo: 800, custHi: 40000,
-	},
-	"tecnologia": {
-		pre:    []string{"Byte", "Nuvem", "Pixel", "Quantum", "Code", "Data", "Robo", "Neo", "Giga", "Logic"},
-		suf:    []string{"Lab", "Hub", "Flow", "Soft", "IA", "Stack", "Mind", "Sync", "Tech", "Ware"},
-		prod:   []string{"app que agenda consultas médicas", "IA que corrige redações do ENEM", "plataforma de gestão para salões de beleza", "software de controle de frota", "robô de atendimento via WhatsApp", "sistema de ponto eletrônico por reconhecimento facial"},
-		custLo: 50, custHi: 120000,
-	},
-	"alimentacao": {
-		pre:    []string{"Sabor", "Grão", "Fit", "Brasa", "Tempero", "Doce", "Horta", "Café", "Forno", "Raiz"},
-		suf:    []string{"da Vó", "Natural", "Burger", "Bowl", "Gourmet", "Express", "Mineiro", "Delivery", "& Cia", "do Sertão"},
-		prod:   []string{"hambúrguer artesanal em food truck", "marmitas saudáveis por assinatura", "sorvete de frutas do cerrado", "café especial em cápsulas", "pão de queijo congelado gourmet", "cerveja artesanal sem glúten"},
-		custLo: 500, custHi: 60000,
-	},
-	"imobiliario": {
-		pre:    []string{"Casa", "Lar", "Teto", "Vila", "Prédio", "Chave", "Morar", "Terra", "Bloco", "Quadra"},
-		suf:    []string{"Prime", "Smart", "Fácil", "Urbano", "Já", "Invest", "Office", "Club", "Moderno", "Lofts"},
-		prod:   []string{"coliving para estudantes", "plataforma de aluguel sem fiador", "construtora de casas modulares", "gestão de imóveis para temporada", "escritórios compartilhados no interior", "reforma de apartamentos por assinatura"},
-		custLo: 30, custHi: 8000,
-	},
-	"moda": {
-		pre:    []string{"Estilo", "Trama", "Fio", "Look", "Moda", "Agulha", "Vibe", "Ponto", "Corte", "Tecido"},
-		suf:    []string{"Urbano", "Brasil", "Eco", "Street", "Chic", "Atelier", "Fit", "Retrô", "Tropical", "Lab"},
-		prod:   []string{"tênis feitos de garrafa PET", "aluguel de roupas de festa", "moda plus size sob medida", "camisetas com estampas da cultura nordestina", "brechó online com curadoria", "biquínis de tecido reciclado"},
-		custLo: 300, custHi: 50000,
-	},
-	"financas": {
-		pre:    []string{"Cofre", "Moeda", "Crédito", "Banco", "Conta", "Pix", "Cash", "Grana", "Lucro", "Poupa"},
-		suf:    []string{"Fácil", "Seguro", "Digital", "Jovem", "Pay", "Bank", "Mais", "Livre", "Já", "Certo"},
-		prod:   []string{"cartão pré-pago para adolescentes", "crédito para pequenos agricultores", "app de controle de gastos para casais", "maquininha de cartão para ambulantes", "seguro de celular por assinatura", "consórcio digital para motos"},
-		custLo: 200, custHi: 90000,
-	},
+// enterpriseValue é o valor da operação. Empresas lucrativas valem um
+// múltiplo do lucro operacional; as demais, um múltiplo da receita.
+func enterpriseValue(seg, stage string, f Fin, boost float64) float64 {
+	if stage == "lucrativa" {
+		e := econ[seg]
+		gmPos := clamp((f.GM-e.gmLo)/(e.gmHi-e.gmLo), 0, 1)
+		mult := e.eLo + (e.eHi-e.eLo)*clamp(0.5*gmPos+0.5*clamp(f.Growth/0.15, 0, 1), 0, 1)
+		return math.Max(mult*f.Ebitda(), 0.3*e.mLo*f.Revenue)
+	}
+	return revMultiple(seg, f.Growth, f.GM, boost) * f.Revenue
 }
 
-var (
-	founders  = []string{"Ana", "Bruno", "Carla", "Diego", "Elisa", "Fábio", "Gabi", "Heitor", "Iara", "João", "Karina", "Lucas", "Marina", "Nando", "Olívia", "Paulo", "Rafa", "Sofia", "Tiago", "Vivi", "Wesley", "Yasmin", "Zeca", "Lia"}
-	surnames  = []string{"Souza", "Lima", "Ferreira", "Rocha", "Alves", "Martins", "Barbosa", "Ribeiro", "Costa", "Nunes", "Teixeira", "Moura", "Pires", "Campos", "Duarte"}
-	cities    = []string{"São Paulo", "Recife", "Curitiba", "Belo Horizonte", "Salvador", "Porto Alegre", "Manaus", "Fortaleza", "Goiânia", "Florianópolis", "Belém", "Campinas", "Natal", "Vitória", "Cuiabá"}
-	starts    = []string{"na garagem de casa", "com a rescisão do antigo emprego", "vendendo para os vizinhos", "depois de uma viagem ao exterior", "com um empréstimo da família", "numa feira universitária", "durante a pandemia", "com R$ 500 e muita coragem"}
-	goals     = []string{"expandir para outros estados", "contratar um time de vendas", "montar uma fábrica própria", "investir pesado em marketing", "ganhar escala nacional", "abrir novas unidades", "lançar um aplicativo próprio", "exportar para a América Latina"}
-	risksAll  = []string{"Dependência de um único fornecedor", "Margens apertadas", "Concorrência de grandes redes", "Regulação do setor", "Sazonalidade nas vendas", "Fundador centraliza tudo", "Inadimplência de clientes", "Produto fácil de copiar", "Custo alto para conquistar clientes", "Alta rotatividade da equipe", "Câmbio afeta os custos", "Dívida bancária cara"}
-	logoColor = []string{"#2bd97c", "#f5c542", "#3aa0ff", "#ff5d73", "#b06bff", "#ff9f43", "#23d5d5", "#e8e8e8"}
-)
+// equityValue é o valor dos sócios: valor da operação menos a dívida líquida.
+func equityValue(seg, stage string, f Fin, boost, quality float64) float64 {
+	return enterpriseValue(seg, stage, f, boost)*quality - (f.Debt - f.Cash)
+}
+
+// declared devolve os números como o fundador os apresenta.
+// O Vendedor infla a receita; o custo fixo é o mesmo, então o lucro sobe junto.
+func declared(real Fin, inflation float64) Fin {
+	d := real
+	d.Revenue = real.Revenue * inflation
+	return d
+}
+
+func pickWeighted(r Rand, items []string, weights []float64) string {
+	total := 0.0
+	for _, w := range weights {
+		total += w
+	}
+	x := r.Float64() * total
+	for i, w := range weights {
+		if x < w {
+			return items[i]
+		}
+		x -= w
+	}
+	return items[len(items)-1]
+}
+
+// fillPub escreve na ficha pública os números financeiros e o pedido.
+func fillPub(c *Company, f Fin) {
+	p := &c.Pub
+	p.Revenue = int64(math.Round(f.Revenue/1000) * 1000)
+	p.GrossMargin = int(math.Round(f.GM * 100))
+	p.Ebitda = int64(math.Round(f.Ebitda()/1000) * 1000)
+	p.NetIncome = int64(math.Round(f.Net()/1000) * 1000)
+	p.Growth = int(math.Round(f.Growth * 100))
+	p.Cash = int64(math.Round(f.Cash/1000) * 1000)
+	p.Debt = int64(math.Round(f.Debt/1000) * 1000)
+	p.Runway = -1
+	if burn := -(f.Ebitda() - f.Interest()); burn > 0 {
+		p.Runway = int(math.Round(f.Cash / burn * 12))
+	}
+	p.Valuation = int64(math.Round(float64(p.AskAmount) * 100 / p.AskPercent))
+	p.PreMoney = p.Valuation - p.AskAmount
+
+	// múltiplo pedido e selo de preço, comparados com a faixa pública do segmento
+	e := econ[p.Segment]
+	ev := float64(p.PreMoney) + f.Debt - f.Cash
+	switch {
+	case p.Stage == "ideia":
+		p.MultipleKind, p.PriceTag = "receita", "aposta"
+		p.MultipleLo, p.MultipleHi = e.mLo, e.mHi
+		p.Multiple = roundTo(ev/math.Max(f.Revenue, 1), 1)
+	case p.Stage == "lucrativa" && f.Ebitda() > 0:
+		p.MultipleKind = "lucro"
+		p.MultipleLo, p.MultipleHi = e.eLo, e.eHi
+		p.Multiple = roundTo(ev/f.Ebitda(), 1)
+		p.PriceTag = priceTag(p.Multiple, e.eLo, e.eHi)
+	default:
+		p.MultipleKind = "receita"
+		p.MultipleLo, p.MultipleHi = e.mLo, e.mHi
+		p.Multiple = roundTo(ev/math.Max(f.Revenue, 1), 1)
+		p.PriceTag = priceTag(p.Multiple, e.mLo, e.mHi)
+	}
+}
+
+func priceTag(m, lo, hi float64) string {
+	switch {
+	case m < lo+0.25*(hi-lo):
+		return "pechincha"
+	case m <= hi:
+		return "justo"
+	case m <= hi*1.6:
+		return "salgado"
+	}
+	return "delirante"
+}
+
+// ---------------------------------------------------------------------
+// Geração
+// ---------------------------------------------------------------------
 
 func genCompany(s *State, idx int, segment string, capital int64, r Rand) *Company {
 	d, ok := segInfo[segment]
 	if !ok {
-		d = segInfo["financas"]
+		segment = "financas"
+		d = segInfo[segment]
 	}
+	e := econ[segment]
 	name := ""
 	for tries := 0; ; tries++ {
 		name = pick(r, d.pre) + " " + pick(r, d.suf)
@@ -109,53 +170,145 @@ func genCompany(s *State, idx int, segment string, capital int64, r Rand) *Compa
 		}
 	}
 
-	mgmt, fin, grow := rint(r, 15, 95), rint(r, 10, 95), rint(r, 10, 98)
-	risk, comp := rint(r, 5, 90), rint(r, 5, 95)
-	q := float64(mgmt+fin+grow+(100-risk)+(100-comp)) / 5.0
-	fair := roundTo(clamp(0.40+q/100.0*1.15+rnd(r, -0.18, 0.18), 0.25, 1.9), 3)
-	flex := roundTo(rnd(r, 0.70, 0.95), 3)
-	acq := rint(r, 0, 60)
-
-	ask := int64(math.Round(float64(capital)*rnd(r, 0.12, 0.42)/10000) * 10000)
-	askPct := rint(r, 5, 35)
-	va := float64(ask) * 100.0 / float64(askPct)
-	revenue := int64(math.Round(va*rnd(r, 0.010, 0.035)/100) * 100)
-	margin := clamp(float64(fin-40)/260.0+rnd(r, -0.06, 0.06), -0.25, 0.35)
-	profit := int64(math.Round(float64(revenue)*margin/100) * 100)
-	growthPct := int(clamp(math.Round(float64(grow)/6.0+rnd(r, -4, 4)), 0, 30))
-	debt := int64(math.Round(float64(revenue)*rnd(r, 0, 7)*(1-float64(fin)/120.0)/1000) * 1000)
-	customers := rint(r, d.custLo, d.custHi)
-	mpScore := float64(grow) + rnd(r, -20, 20)
-	mp := "Gigante"
-	switch {
-	case mpScore < 35:
-		mp = "Baixo"
-	case mpScore < 60:
-		mp = "Médio"
-	case mpScore < 82:
-		mp = "Alto"
+	stage := pickWeighted(r, []string{"ideia", "tracao", "crescimento", "lucrativa", "apuros"}, []float64{12, 28, 25, 20, 15})
+	gm := rnd(r, e.gmLo, e.gmHi)
+	var growth, em float64 // crescimento anual e margem EBITDA
+	boost := 1.0
+	switch stage {
+	case "ideia":
+		growth, em, boost = rnd(r, 0.60, 1.50), rnd(r, -0.60, -0.20), 2.5
+	case "tracao":
+		growth, em = rnd(r, 0.25, 0.60), rnd(r, -0.15, 0.08)
+	case "crescimento":
+		growth, em = rnd(r, 0.15, 0.40), rnd(r, -0.25, 0.05)
+	case "lucrativa":
+		growth, em = rnd(r, 0.02, 0.10), rnd(r, 0.10, math.Max(0.12, math.Min(0.25, gm-0.08)))
+	default: // apuros
+		growth, em = rnd(r, -0.10, 0.10), rnd(r, -0.10, 0.06)
 	}
+
+	mgmt, moat, loyalty := rint(r, 10, 95), rint(r, 10, 95), rint(r, 10, 95)
+	quality := 0.75 + 0.5*float64(mgmt+moat+loyalty)/300.0
+
+	// o pedido vem primeiro, para caber no bolso dos Sharks; a empresa é dimensionada a partir dele
+	ask := int64(math.Max(20000, math.Round(float64(capital)*rnd(r, 0.08, 0.32)/10000)*10000))
+	targetEV := float64(ask)/rnd(r, 0.07, 0.28) - float64(ask)
+
+	f := Fin{GM: gm, Growth: growth, Revenue: 1}
+	f.Opex = gm - em
+	unit := enterpriseValue(segment, stage, f, boost) * quality // valor por R$ 1 de receita
+	f.Revenue = math.Max(20000, math.Round(targetEV/unit/1000)*1000)
+	f.Opex = f.Revenue * (gm - em)
+	ev := enterpriseValue(segment, stage, f, boost) * quality
+
+	if stage == "apuros" {
+		f.Debt, f.Rate = ev*rnd(r, 0.30, 0.55), rnd(r, 0.20, 0.30)
+	} else {
+		f.Rate = rnd(r, 0.14, 0.22)
+		if r.Float64() < 0.5 {
+			f.Debt = ev * rnd(r, 0.03, 0.15)
+		}
+	}
+	if burn := -(f.Ebitda() - f.Interest()); burn > 0 {
+		months := rnd(r, 5, 14)
+		switch stage {
+		case "apuros":
+			months = rnd(r, 2, 6)
+		case "ideia":
+			months = rnd(r, 3, 9)
+		}
+		f.Cash = burn * months / 12
+	} else {
+		f.Cash = f.Revenue * rnd(r, 0.03, 0.12)
+	}
+	fair := math.Max(equityValue(segment, stage, f, boost, quality), 0.15*ev)
+	runway := 99.0
+	if burn := -(f.Ebitda() - f.Interest()); burn > 0 {
+		runway = f.Cash / burn * 12
+	}
+
+	// o fundador
+	profile := pickWeighted(r, []string{"pe_no_chao", "sonhador", "teimoso", "vendedor", "desesperado"}, []float64{30, 25, 17, 18, 10})
+	if stage == "apuros" && r.Float64() < 0.55 {
+		profile = "desesperado"
+	}
+	if profile == "desesperado" && runway > 8 {
+		profile = "pe_no_chao"
+	}
+	var optimism, floorK, drop float64
+	inflation := 1.0
+	switch profile {
+	case "pe_no_chao":
+		optimism, floorK, drop = rnd(r, 0.95, 1.15), rnd(r, 0.90, 1.00), 0.05
+	case "sonhador":
+		optimism, floorK, drop = rnd(r, 1.8, 3.0), rnd(r, 0.85, 1.05), 0.10
+	case "teimoso":
+		optimism, floorK, drop = rnd(r, 1.3, 1.8), rnd(r, 1.00, 1.15), 0
+	case "desesperado":
+		optimism, floorK, drop = rnd(r, 0.9, 1.4), rnd(r, 0.60, 0.80), 0.05
+	default: // vendedor: o pedido parece razoável porque os números estão inflados
+		optimism, floorK, drop = rnd(r, 1.0, 1.25), rnd(r, 0.85, 1.00), 0.05
+		inflation = rnd(r, 1.10, 1.30)
+	}
+	floor := fair * floorK
+	if runway < 6 && profile != "teimoso" {
+		floor *= 1 - 0.30*(6-runway)/6
+	}
+	shown := declared(f, inflation)
+	askPre := math.Max(equityValue(segment, stage, shown, boost, quality), fair) * optimism
+	askPct := clamp(math.Round(float64(ask)/(askPre+float64(ask))*200)/2, 3, 45)
+	askPre = float64(ask)*100/askPct - float64(ask)
+	floor = math.Min(floor, askPre*0.97)
+
+	h := CompanyHidden{
+		Profile: profile, Mgmt: mgmt, Moat: moat, Loyalty: loyalty, Concentration: rint(r, 5, 70),
+		Quality: roundTo(quality, 3), Real: f, Inflation: roundTo(inflation, 3), WC: e.wc, Boost: boost,
+		FairPre: int64(math.Round(fair)), FloorPre: int64(math.Round(floor)), Drop: drop,
+		AcqProb: 0.015 + 0.05*float64(moat)/100,
+		Mood:    map[string]float64{}, Affinity: map[string]float64{},
+	}
+	if r.Float64() < 0.15 {
+		h.OutsideMin = int64(math.Round(math.Min(floor*rnd(r, 0.95, 1.08), askPre)))
+	}
+	// ponto fraco e ponto forte: os temas em que uma pergunta muda o jogo
+	switch {
+	case f.Debt > 0.35*f.Revenue:
+		h.Weak = "caixa"
+	case h.Concentration > 45:
+		h.Weak = "clientes"
+	case moat < 35:
+		h.Weak = "protecao"
+	case mgmt < 35:
+		h.Weak = "time"
+	}
+	switch {
+	case moat > 68 && h.Weak != "protecao":
+		h.Strong = "protecao"
+	case loyalty > 68 && h.Weak != "clientes":
+		h.Strong = "clientes"
+	case mgmt > 68 && h.Weak != "time":
+		h.Strong = "time"
+	case growth > 0.45:
+		h.Strong = "vendas"
+	}
+	for _, p := range s.active() {
+		h.Mood[p.ID] = roundTo(rnd(r, 0.95, 1.05), 3)
+	}
+
 	founder := pick(r, founders) + " " + pick(r, surnames)
 	city := pick(r, cities)
 	product := pick(r, d.prod)
-	r1 := pick(r, risksAll)
-	r2 := pick(r, risksAll)
-	for r2 == r1 {
-		r2 = pick(r, risksAll)
+	c := &Company{Idx: idx, Status: "pending", Hidden: h}
+	c.Pub = CompanyPub{
+		Name: name, Segment: segment, SegmentLabel: SegLabel(segment), Founder: founder, FounderAvatar: rint(r, 0, 7),
+		City: city, Product: product, Stage: stage, StageLabel: stageLabel(stage),
+		Story: fmt.Sprintf("%s, de %s, criou a %s: %s. Começou %s e hoje busca um Shark para %s.",
+			founder, city, name, product, pick(r, starts), pick(r, goals)),
+		AskAmount: ask, AskPercent: askPct, LogoColor: pick(r, logoColor), LogoSeed: rint(r, 1, 999999),
+		Rounds: 2, Twists: []Twist{},
 	}
-	story := fmt.Sprintf("%s, de %s, criou a %s: %s. Começou %s e hoje busca um Shark para %s.",
-		founder, city, name, product, pick(r, starts), pick(r, goals))
-
-	return &Company{
-		Idx: idx, Status: "pending",
-		Pub: CompanyPub{
-			Name: name, Segment: segment, SegmentLabel: SegLabel(segment), Founder: founder, FounderAvatar: rint(r, 0, 7),
-			City: city, Product: product, Story: story, Revenue: revenue, Profit: profit, Customers: customers,
-			Growth: growthPct, Debt: debt, Risks: []string{r1, r2}, MarketPotential: mp, AskAmount: ask, AskPercent: askPct,
-			Valuation: int64(math.Round(va)), LogoColor: pick(r, logoColor), LogoSeed: rint(r, 1, 999999),
-		},
-		Hidden: CompanyHidden{Mgmt: mgmt, Fin: fin, Grow: grow, Risk: risk, Comp: comp, Quality: roundTo(q, 1), Fair: fair, Flex: flex, Acq: acq},
-	}
+	fillPub(c, shown)
+	return c
 }
 
 // genCompanies sorteia as empresas da partida.
@@ -171,122 +324,4 @@ func genCompanies(s *State, r Rand) {
 	for i := 0; i < n; i++ {
 		s.Companies = append(s.Companies, genCompany(s, i, chosen[i], s.Room.Settings.Capital, r))
 	}
-}
-
-// ---------------------------------------------------------------------
-// Perguntas
-// ---------------------------------------------------------------------
-
-var questionKeys = []string{"margem", "divida", "concorrencia", "gestao", "crescimento", "risco", "clientes", "valuation", "uso", "patente", "equipe", "saida"}
-
-func QuestionText(k string) string {
-	switch k {
-	case "margem":
-		return "Qual é a sua margem de lucro de verdade?"
-	case "divida":
-		return "Como vocês vão pagar essas dívidas?"
-	case "concorrencia":
-		return "Quem são seus concorrentes e por que você ganha deles?"
-	case "gestao":
-		return "Quem toca o dia a dia da empresa?"
-	case "crescimento":
-		return "Esse crescimento é sustentável?"
-	case "risco":
-		return "Qual é o maior risco do seu negócio?"
-	case "clientes":
-		return "Seus clientes voltam a comprar?"
-	case "valuation":
-		return "Por que sua empresa vale tudo isso?"
-	case "uso":
-		return "O que exatamente você vai fazer com o dinheiro?"
-	case "patente":
-		return "Vocês têm algo que ninguém consegue copiar?"
-	case "equipe":
-		return "Como é a sua equipe hoje?"
-	case "saida":
-		return "Alguém já quis comprar a sua empresa?"
-	}
-	return k
-}
-
-func tier3(v float64, good, mid, bad string) string {
-	switch {
-	case v >= 66:
-		return good
-	case v >= 38:
-		return mid
-	}
-	return bad
-}
-
-// questionAnswer é a única função que transforma atributos escondidos em texto público.
-func questionAnswer(c *Company, k string, r Rand) string {
-	h, p := c.Hidden, c.Pub
-	switch k {
-	case "margem":
-		mg := 0.0
-		if p.Revenue > 0 {
-			mg = math.Round(float64(p.Profit) * 100 / float64(p.Revenue))
-		}
-		return fmt.Sprintf("Hoje a margem está em %d%%. ", int(mg)) + tier3(float64(h.Fin),
-			"E os custos estão sob controle: negociamos bem com fornecedores.",
-			"Dá para melhorar, mas ainda pagamos caro em alguns insumos.",
-			"Confesso que alguns meses fecham no vermelho... os custos fogem do controle.")
-	case "divida":
-		return tier3(float64(h.Fin),
-			"A dívida é pequena e já está renegociada com juros baixos. Caixa saudável.",
-			"Temos parcelas em dia, mas a dívida consome parte do caixa todo mês.",
-			"Sendo honesto... parte do investimento iria para apagar incêndio com o banco.")
-	case "concorrencia":
-		return tier3(float64(100-h.Comp),
-			"Quase não temos concorrentes diretos. Chegamos primeiro nesse nicho.",
-			"Tem concorrência, sim, mas nosso atendimento faz a diferença.",
-			"Os grandes do mercado estão de olho e já lançaram algo parecido...")
-	case "gestao":
-		return tier3(float64(h.Mgmt),
-			"Temos um time de gestão experiente, com metas e indicadores semanais.",
-			"Eu e meu sócio dividimos tudo. Funciona, mas falta processo.",
-			"Sou eu que faço tudo: vendas, financeiro, entrega... não sobra tempo.")
-	case "crescimento":
-		return tier3(float64(h.Grow),
-			"Sim! A demanda está reprimida, temos fila de espera de clientes.",
-			"Crescemos bem, mas parte veio de uma promoção que não vai se repetir.",
-			"O crescimento recente foi pontual. O mercado está meio saturado.")
-	case "risco":
-		return tier3(float64(100-h.Risk),
-			"O risco é baixo: operação simples, vários fornecedores, contratos longos.",
-			"Nosso risco é: "+strings.ToLower(p.Risks[0])+". Estamos trabalhando nisso.",
-			"Se algo der errado com "+strings.ToLower(p.Risks[1])+", a operação para.")
-	case "clientes":
-		return tier3(float64(h.Mgmt+h.Grow)/2,
-			"Muito! Mais de 70% dos clientes compram de novo todo mês.",
-			"Cerca de metade volta. Estamos criando um programa de fidelidade.",
-			"A recompra ainda é baixa, a maioria compra uma vez só.")
-	case "valuation":
-		if h.Flex < 0.8 {
-			return "Esse valor é uma referência. Estou aberto a negociar se o Shark certo aparecer."
-		}
-		return "Fiz as contas com um consultor. Não vou entregar minha empresa barato."
-	case "uso":
-		return tier3(float64(h.Mgmt+h.Grow)/2,
-			"Tenho um plano detalhado: 40% em marketing, 30% em produção e 30% em equipe.",
-			"Quero investir em marketing e ver o que funciona.",
-			"Ainda estou pensando... primeiro preciso pagar umas contas atrasadas.")
-	case "patente":
-		return tier3(float64(100-h.Comp),
-			"Temos patente registrada e uma marca forte. Copiar não é fácil.",
-			"Nosso segredo é o processo, mas não temos patente ainda.",
-			"Não temos nada protegido. Qualquer um pode fazer igual.")
-	case "equipe":
-		return tier3(float64(h.Mgmt),
-			fmt.Sprintf("Somos %d pessoas, com baixa rotatividade e muito engajadas.", rint(r, 18, 60)),
-			fmt.Sprintf("Somos %d pessoas. Contratar gente boa está difícil.", rint(r, 6, 20)),
-			fmt.Sprintf("Somos %d pessoas, mas metade entrou este mês.", rint(r, 2, 8)))
-	case "saida":
-		if h.Acq >= 35 {
-			return "Sim, uma empresa grande do setor já sondou a gente. Recusamos... por enquanto."
-		}
-		return "Ainda não. Nosso foco é crescer primeiro."
-	}
-	return "Boa pergunta, Shark!"
 }

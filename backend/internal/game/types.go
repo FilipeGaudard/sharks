@@ -19,6 +19,7 @@ const (
 	StPitch      = "pitch"
 	StQuestions  = "questions"
 	StAuction    = "auction"
+	StExclusive  = "exclusive"
 	StCounter    = "counter"
 	StVerdict    = "verdict"
 	StPortfolio  = "portfolio"
@@ -45,18 +46,16 @@ type Settings struct {
 	Companies    int    `json:"companies"`
 	PitchTime    int    `json:"pitch_time"`
 	QuestionTime int    `json:"question_time"`
-	AuctionTime  int    `json:"auction_time"`
+	AuctionTime  int    `json:"auction_time"` // tempo da rodada de abertura da negociação
 	SimSpeed     string `json:"sim_speed"`
-	SecretBids   bool   `json:"secret_bids"`
 }
 
+// Counter é a contraproposta final do fundador a um Shark.
 type Counter struct {
-	PlayerID     string  `json:"player_id"`
-	Nickname     string  `json:"nickname"`
-	OfferAmount  int64   `json:"offer_amount"`
-	OfferPercent float64 `json:"offer_percent"`
-	Amount       int64   `json:"amount"`
-	Percent      float64 `json:"percent"`
+	PlayerID string  `json:"player_id"`
+	Nickname string  `json:"nickname"`
+	Amount   int64   `json:"amount"`
+	Percent  float64 `json:"percent"`
 }
 
 type Verdict struct {
@@ -66,6 +65,46 @@ type Verdict struct {
 	Amount   int64   `json:"amount,omitempty"`
 	Percent  float64 `json:"percent,omitempty"`
 	Note     string  `json:"note"`
+}
+
+// ReplyLine é a reação pública do fundador à oferta de um Shark no fim de uma rodada.
+type ReplyLine struct {
+	PlayerID string  `json:"player_id"`
+	Kind     string  `json:"kind"` // counter | low | blocked | min
+	Amount   int64   `json:"amount,omitempty"`
+	Percent  float64 `json:"percent,omitempty"`
+}
+
+type Reply struct {
+	Round int         `json:"round"`
+	Lines []ReplyLine `json:"lines"`
+}
+
+// Worth é o resultado final de um jogador.
+type Worth struct {
+	PlayerID  string `json:"player_id"`
+	Initial   int64  `json:"initial"`
+	Invested  int64  `json:"invested"`
+	CashLeft  int64  `json:"cash_left"`
+	IdleYield int64  `json:"idle_yield"` // rendimento do dinheiro que ficou parado
+	Dividends int64  `json:"dividends"`
+	Exits     int64  `json:"exits"`    // recebido em aquisições
+	Paper     int64  `json:"paper"`    // participações não vendidas, pelo valor cheio
+	Realized  int64  `json:"realized"` // dinheiro de verdade
+	Final     int64  `json:"final"`    // realizado + papel com desconto de liquidez
+	Benchmark int64  `json:"benchmark"`
+}
+
+// GameData é o estado da partida que muda a cada fase.
+type GameData struct {
+	Passed      []string  `json:"passed"`  // quem encerrou as perguntas nesta empresa
+	Round       int       `json:"round"`   // rodada atual da negociação
+	Reply       *Reply    `json:"reply"`   // reação do fundador à rodada anterior
+	Counter     *Counter  `json:"counter"` // contraproposta final aberta
+	Queue       []Counter `json:"queue"`   // próximos a receber contraproposta (escondido)
+	Verdict     *Verdict  `json:"verdict"`
+	ExclusiveID string    `json:"exclusive_id"` // quem ganhou o direito de ofertar primeiro
+	Results     []Worth   `json:"results"`
 }
 
 type Room struct {
@@ -78,10 +117,7 @@ type Room struct {
 	Status         string
 	LeaderID       string
 	CurrentIdx     int
-	QuestionTurn   int
-	QuestionOrder  []string
-	Counter        *Counter
-	Verdict        *Verdict
+	Game           GameData
 	PhaseSeq       int
 	PhaseStartedAt *time.Time
 	PhaseDeadline  *time.Time
@@ -91,79 +127,144 @@ type Room struct {
 }
 
 type Player struct {
-	ID        string
-	TokenHash []byte
-	Nickname  string
-	Avatar    int
-	Seat      int
-	IsReady   bool
-	Specialty string
-	Cash      int64
-	AckSeq    int
-	IsBot     bool
-	BotStyle  string
-	Kicked    bool
-	Left      bool
-	LastSeen  time.Time
-	JoinedAt  time.Time
+	ID         string
+	TokenHash  []byte
+	Nickname   string
+	Avatar     int
+	Seat       int
+	IsReady    bool
+	Specialty  string
+	Style      string  // mentor | duro | pratico | silencioso
+	Reputation float64 // 1 a 5 estrelas
+	Tokens     float64 // fichas de pergunta
+	Cash       int64
+	AckSeq     int
+	IsBot      bool
+	BotStyle   string // temperamento: cauteloso | equilibrado | agressivo
+	BotLevel   string // facil | medio | dificil
+	Kicked     bool
+	Left       bool
+	LastSeen   time.Time
+	JoinedAt   time.Time
 }
 
 // Active diz se o jogador está na mesa (não foi expulso nem saiu).
 func (p *Player) Active() bool { return !p.Kicked && !p.Left }
 
+// Twist é uma reviravolta causada por uma pergunta.
+type Twist struct {
+	Kind     string `json:"kind"`
+	Text     string `json:"text"`
+	PlayerID string `json:"player_id"`
+}
+
 // CompanyPub é a ficha que todos veem.
 type CompanyPub struct {
-	Name            string   `json:"name"`
-	Segment         string   `json:"segment"`
-	SegmentLabel    string   `json:"segment_label"`
-	Founder         string   `json:"founder"`
-	FounderAvatar   int      `json:"founder_avatar"`
-	City            string   `json:"city"`
-	Product         string   `json:"product"`
-	Story           string   `json:"story"`
-	Revenue         int64    `json:"revenue"`
-	Profit          int64    `json:"profit"`
-	Customers       int      `json:"customers"`
-	Growth          int      `json:"growth"`
-	Debt            int64    `json:"debt"`
-	Risks           []string `json:"risks"`
-	MarketPotential string   `json:"market_potential"`
-	AskAmount       int64    `json:"ask_amount"`
-	AskPercent      int      `json:"ask_percent"`
-	Valuation       int64    `json:"valuation"`
-	LogoColor       string   `json:"logo_color"`
-	LogoSeed        int      `json:"logo_seed"`
+	Name          string  `json:"name"`
+	Segment       string  `json:"segment"`
+	SegmentLabel  string  `json:"segment_label"`
+	Founder       string  `json:"founder"`
+	FounderAvatar int     `json:"founder_avatar"`
+	City          string  `json:"city"`
+	Product       string  `json:"product"`
+	Story         string  `json:"story"`
+	Stage         string  `json:"stage"`
+	StageLabel    string  `json:"stage_label"`
+	Revenue       int64   `json:"revenue"`      // últimos 12 meses
+	GrossMargin   int     `json:"gross_margin"` // %
+	Ebitda        int64   `json:"ebitda"`
+	NetIncome     int64   `json:"net_income"`
+	Growth        int     `json:"growth"` // % ao ano
+	Cash          int64   `json:"cash"`
+	Debt          int64   `json:"debt"`
+	Runway        int     `json:"runway"` // meses de caixa; -1 = a empresa gera caixa
+	AskAmount     int64   `json:"ask_amount"`
+	AskPercent    float64 `json:"ask_percent"`
+	Valuation     int64   `json:"valuation"` // pós-aporte
+	PreMoney      int64   `json:"pre_money"`
+	Multiple      float64 `json:"multiple"`      // múltiplo pedido
+	MultipleKind  string  `json:"multiple_kind"` // receita | lucro
+	MultipleLo    float64 `json:"multiple_lo"`   // faixa do segmento
+	MultipleHi    float64 `json:"multiple_hi"`
+	PriceTag      string  `json:"price_tag"` // pechincha | justo | salgado | delirante | aposta
+	LogoColor     string  `json:"logo_color"`
+	LogoSeed      int     `json:"logo_seed"`
+	Rounds        int     `json:"rounds"`        // rodadas de negociação previstas
+	MinValuation  int64   `json:"min_valuation"` // valuation mínimo revelado (0 = nenhum)
+	Twists        []Twist `json:"twists"`
+	Unmasked      bool    `json:"unmasked"` // os números foram corrigidos em público
+}
+
+// Fin são os números de um ano de uma empresa.
+type Fin struct {
+	Revenue float64 `json:"revenue"`
+	GM      float64 `json:"gm"` // margem bruta (0 a 1)
+	Opex    float64 `json:"opex"`
+	Cash    float64 `json:"cash"`
+	Debt    float64 `json:"debt"`
+	Rate    float64 `json:"rate"`   // juros da dívida ao ano
+	Growth  float64 `json:"growth"` // crescimento anual esperado
+}
+
+func (f Fin) Ebitda() float64   { return f.Revenue*f.GM - f.Opex }
+func (f Fin) Interest() float64 { return f.Debt * f.Rate }
+func (f Fin) Net() float64 {
+	pre := f.Ebitda() - f.Interest()
+	if pre > 0 {
+		return pre * 0.85 // imposto simplificado de 15%
+	}
+	return pre
 }
 
 // CompanyHidden nunca sai do servidor. View não tem acesso a este tipo.
 type CompanyHidden struct {
-	Mgmt    int     `json:"mgmt"`
-	Fin     int     `json:"fin"`
-	Grow    int     `json:"grow"`
-	Risk    int     `json:"risk"`
-	Comp    int     `json:"comp"`
-	Quality float64 `json:"quality"`
-	Fair    float64 `json:"fair"`
-	Flex    float64 `json:"flex"`
-	Acq     int     `json:"acq"`
+	Profile       string             `json:"profile"` // pe_no_chao | sonhador | teimoso | desesperado | vendedor
+	Mgmt          int                `json:"mgmt"`
+	Moat          int                `json:"moat"`
+	Loyalty       int                `json:"loyalty"`
+	Concentration int                `json:"concentration"` // % da receita no maior cliente
+	Quality       float64            `json:"quality"`       // 0,75 a 1,25
+	Real          Fin                `json:"real"`          // números verdadeiros
+	Inflation     float64            `json:"inflation"`     // quanto o Vendedor inflou a receita (1 = nada)
+	WC            float64            `json:"wc"`            // capital de giro do segmento
+	Boost         float64            `json:"boost"`         // prêmio de múltiplo do estágio Ideia
+	FairPre       int64              `json:"fair_pre"`      // valor justo dos sócios, antes do aporte
+	FloorPre      int64              `json:"floor_pre"`     // piso do fundador, antes do aporte
+	Drop          float64            `json:"drop"`          // quanto a exigência cai por rodada
+	OutsideMin    int64              `json:"outside_min"`   // proposta de fora (0 = não há)
+	Weak          string             `json:"weak"`          // tema do ponto fraco
+	Strong        string             `json:"strong"`        // tema do ponto forte
+	AcqProb       float64            `json:"acq_prob"`
+	Mood          map[string]float64 `json:"mood"`     // humor do dia por Shark
+	Affinity      map[string]float64 `json:"affinity"` // o que as perguntas mudaram, por Shark
+	Offended      []string           `json:"offended"`
+	Pressure      int                `json:"pressure"`  // perguntas de pressão já feitas
+	Closed        bool               `json:"closed"`    // "chega de perguntas"
+	Exclusive     bool               `json:"exclusive"` // "quero ouvir você primeiro" já aconteceu
 }
 
-type SimPoint struct {
-	Q      int     `json:"q"`
-	Value  int64   `json:"value"`
-	Event  *string `json:"event"`
-	Text   *string `json:"text"`
-	Change float64 `json:"change"`
+// YearPoint é um ano da simulação de uma empresa.
+type YearPoint struct {
+	Year      int     `json:"year"`
+	Revenue   int64   `json:"revenue"`
+	Ebitda    int64   `json:"ebitda"`
+	Cash      int64   `json:"cash"`
+	Value     int64   `json:"value"`     // valor dos sócios no fim do ano
+	Dividends int64   `json:"dividends"` // pagos ao Shark no ano
+	Event     *string `json:"event"`
+	Text      *string `json:"text"`
+	Change    float64 `json:"change"` // crescimento da receita no ano
 }
 
 type Sim struct {
-	StartValue int64      `json:"start_value"`
-	FinalValue int64      `json:"final_value"`
-	Timeline   []SimPoint `json:"timeline"`
-	Outcome    string     `json:"outcome"` // normal | falencia | aquisicao
-	Specialist bool       `json:"specialist"`
-	StakeValue *int64     `json:"stake_value"`
-	Profit     *int64     `json:"profit"`
+	StartValue int64       `json:"start_value"` // valor justo dos sócios logo após o aporte
+	FinalValue int64       `json:"final_value"`
+	Timeline   []YearPoint `json:"timeline"`
+	Outcome    string      `json:"outcome"` // normal | falencia | aquisicao
+	Specialist bool        `json:"specialist"`
+	StakeValue *int64      `json:"stake_value"` // valor da fatia do Shark no fim (papel ou venda)
+	Dividends  *int64      `json:"dividends"`   // total recebido em dividendos
+	Profit     *int64      `json:"profit"`      // fatia + dividendos - investido
 }
 
 type Company struct {
@@ -178,21 +279,29 @@ type Company struct {
 }
 
 type Question struct {
-	CompanyIdx int
-	PlayerID   string
-	Turn       int
-	Options    []string
-	Chosen     string
-	Answer     string
-	AskedAt    *time.Time
+	CompanyIdx int       `json:"company_idx"`
+	PlayerID   string    `json:"player_id"`
+	Seq        int       `json:"seq"`
+	Theme      string    `json:"theme"`
+	Tone       string    `json:"tone"`
+	Answer     string    `json:"answer"`
+	Level      string    `json:"level"` // afinidade na hora: alta | neutra | baixa (escondido)
+	Twist      string    `json:"twist"`
+	AskedAt    time.Time `json:"asked_at"`
 }
 
 type Offer struct {
-	CompanyIdx int
-	PlayerID   string
-	Amount     int64 // 0 = passou
-	Percent    float64
-	UpdatedAt  time.Time
+	CompanyIdx   int       `json:"company_idx"`
+	PlayerID     string    `json:"player_id"`
+	Amount       int64     `json:"amount"`
+	Percent      float64   `json:"percent"`
+	Out          bool      `json:"out"`
+	Waited       bool      `json:"waited"`
+	Round        int       `json:"round"`        // última rodada em que o Shark agiu
+	ShownAmount  int64     `json:"shown_amount"` // termos já revelados à mesa
+	ShownPercent float64   `json:"shown_percent"`
+	ShownRound   int       `json:"shown_round"`
+	UpdatedAt    time.Time `json:"updated_at"`
 }
 
 type FeedItem struct {
@@ -325,15 +434,6 @@ func (s *State) company(idx int) *Company {
 
 func (s *State) current() *Company { return s.company(s.Room.CurrentIdx) }
 
-func (s *State) question(idx int, playerID string) *Question {
-	for _, q := range s.Questions {
-		if q.CompanyIdx == idx && q.PlayerID == playerID {
-			return q
-		}
-	}
-	return nil
-}
-
 func (s *State) offer(idx int, playerID string) *Offer {
 	for _, o := range s.Offers {
 		if o.CompanyIdx == idx && o.PlayerID == playerID {
@@ -359,12 +459,4 @@ func (s *State) setPhase(status string, seconds int, now time.Time) {
 	}
 	d := now.Add(time.Duration(seconds) * time.Second)
 	s.Room.PhaseDeadline = &d
-}
-
-// turnPlayer devolve o id de quem pergunta agora, ou "".
-func (s *State) turnPlayer() string {
-	if s.Room.QuestionTurn < len(s.Room.QuestionOrder) {
-		return s.Room.QuestionOrder[s.Room.QuestionTurn]
-	}
-	return ""
 }

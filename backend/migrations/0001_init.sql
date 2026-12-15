@@ -9,14 +9,11 @@ create table rooms (
   max_players      int  not null check (max_players in (4, 5)),
   settings         jsonb not null,
   status           text not null default 'lobby'
-                   check (status in ('lobby','specialty','pitch','questions','auction','counter',
+                   check (status in ('lobby','specialty','pitch','questions','exclusive','auction','counter',
                                      'verdict','portfolio','simulation','results','closed')),
   leader_id        uuid,
   current_idx      int  not null default 0,
-  question_turn    int  not null default 0,
-  question_order   uuid[] not null default '{}',
-  counter          jsonb,
-  verdict          jsonb,
+  game             jsonb not null default '{}',   -- rodada, reação do fundador, contraproposta, veredito e resultado
   phase_seq        int  not null default 0,
   phase_started_at timestamptz,
   phase_deadline   timestamptz,
@@ -36,10 +33,14 @@ create table players (
   seat       int  not null check (seat between 0 and 4),
   is_ready   boolean not null default false,
   specialty  text,
+  style      text,                             -- mentor | duro | pratico | silencioso
+  reputation double precision not null default 3 check (reputation between 1 and 5),
+  tokens     double precision not null default 0 check (tokens >= 0),   -- fichas de pergunta
   cash       bigint not null default 0 check (cash >= 0),
   ack_seq    int  not null default -1,
   is_bot     boolean not null default false,
-  bot_style  text,
+  bot_style  text,                             -- temperamento
+  bot_level  text,                             -- facil | medio | dificil
   kicked     boolean not null default false,
   left_room  boolean not null default false,
   last_seen  timestamptz not null,
@@ -60,26 +61,19 @@ create table companies (
   primary key (room_id, idx)
 );
 
+-- Perguntas e ofertas são pequenas e sempre lidas junto com a sala.
 create table questions (
-  room_id     uuid not null references rooms(id) on delete cascade,
-  company_idx int  not null,
-  player_id   uuid not null,
-  turn        int  not null,
-  options     text[] not null,
-  chosen      text,
-  answer      text,
-  asked_at    timestamptz,
-  primary key (room_id, company_idx, player_id)
+  room_id uuid  not null references rooms(id) on delete cascade,
+  seq     int   not null,
+  data    jsonb not null,                      -- tema, tom, resposta e reviravolta
+  primary key (room_id, seq)
 );
 
 create table offers (
-  room_id     uuid not null references rooms(id) on delete cascade,
-  company_idx int  not null,
-  player_id   uuid not null,
-  amount      bigint not null check (amount >= 0),   -- 0 = passou
-  percent     double precision not null,
-  updated_at  timestamptz not null,
-  primary key (room_id, company_idx, player_id)
+  room_id uuid  not null references rooms(id) on delete cascade,
+  seq     int   not null,
+  data    jsonb not null,                      -- termos atuais e termos já revelados à mesa
+  primary key (room_id, seq)
 );
 
 create table feed (

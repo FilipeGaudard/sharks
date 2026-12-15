@@ -1,6 +1,24 @@
 # SHARKS — Proposta de gameplay v2
 
-**Status: proposta. Nada aqui está implementado.** As regras em vigor estão em [GAMEPLAY.md](GAMEPLAY.md).
+**Status: o núcleo está implementado no fork `FilipeGaudard/sharks`, branch `arquitetura-go`.** As regras do jogo original (v0.3) estão em [GAMEPLAY.md](GAMEPLAY.md).
+
+| Parte | Seção | Situação |
+|---|---|---|
+| Ficha financeira, estágios, segmentos e perfis de fundador | 3 | Implementado |
+| Especialidade, estilo e reputação do Shark | 3.5 | Implementado. A reputação só muda durante os pitches (recusar contraproposta, desmascarar fundador), porque os anos são simulados no fim |
+| Valuation, pedido e piso | 4 | Implementado |
+| Perguntas com tom, pista de afinidade e reviravoltas | 6 | Implementado, menos a reviravolta "abriu o jogo" |
+| Score e negociação em rodadas | 7.1 e 7.2 | Implementado |
+| Simulação por caixa, dividendos, falência e aquisição | 9.2 e 9.6 | Implementado, com os 4 anos calculados de uma vez |
+| Pontuação com liquidez e dinheiro parado | 10 | Implementado |
+| Bots em três níveis | 13 | Implementado |
+| Royalty, empréstimo e misto | 5 | Não implementado |
+| Oferta relâmpago e oferta em dupla | 7.3 e 7.4 | Não implementado |
+| Due diligence | 8 | Não implementado |
+| Temporadas, socorro, cenário econômico e ações de sócio | 9.1, 9.3, 9.4 e 9.5 | Não implementado |
+| Momentos de programa | 11.1 | Não implementado |
+
+Diferenças entre o texto e o código: a fase de perguntas tem um tempo único para todos (não por pergunta); o desconto do piso em "máscara caiu", "abalado" e "brilhou" segue este documento; os números de crescimento foram calibrados pelo relatório dos testes e podem divergir dos exemplos.
 
 Objetivos da revisão:
 

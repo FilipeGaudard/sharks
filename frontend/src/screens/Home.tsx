@@ -140,11 +140,11 @@ export function Home() {
 
 function HowToPlay() {
   const steps = [
-    ['🦈', 'Escolha sua especialidade', 'Empresas do seu segmento rendem mais com você.'],
-    ['🎤', 'Assista aos pitches', 'Empreendedores apresentam números, história e riscos.'],
-    ['❓', 'Faça uma pergunta', 'Cada Shark tem 1 pergunta por empresa. Descubra o que eles escondem.'],
-    ['💰', 'Dispute no leilão', 'Ofereça valor e participação. O empreendedor aceita, recusa ou contrapropõe.'],
-    ['📈', 'Simulação de mercado', '4 trimestres com eventos aleatórios. O maior patrimônio vence.'],
+    ['🦈', 'Monte seu Shark', 'Especialidade e estilo mudam quem gosta de você.'],
+    ['🎤', 'Leia a ficha', 'Vendas, sobra, dívida, fôlego e o selo de preço.'],
+    ['❓', 'Pergunte com jeito', 'Tema e tom revelam dados, criam simpatia e causam reviravoltas.'],
+    ['💰', 'Negocie em rodadas', 'O fundador escolhe por preço, simpatia e segmento. Não só pelo dinheiro.'],
+    ['📈', '4 anos de mercado', 'Empresas crescem, pagam dividendos ou quebram. Ganhe do dinheiro parado.'],
   ]
   return (
     <Panel title="Como jogar" className="mt-6" dark>

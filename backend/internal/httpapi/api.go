@@ -83,18 +83,20 @@ func (a *API) Handler() http.Handler {
 		}, err
 	})
 	act("bots", func(r *http.Request) (service.Action, error) {
+		var b struct{ Level string }
+		err := body(r, &b)
 		return func(s *game.State, me *game.Player, now time.Time, rd game.Rand) error {
-			return game.AddBot(s, me, now, rd)
-		}, nil
+			return game.AddBot(s, me, b.Level, now, rd)
+		}, err
 	})
 	act("start", func(r *http.Request) (service.Action, error) {
 		return func(s *game.State, me *game.Player, now time.Time, _ game.Rand) error { return game.Start(s, me, now) }, nil
 	})
 	act("specialty", func(r *http.Request) (service.Action, error) {
-		var b struct{ Specialty string }
+		var b struct{ Specialty, Style string }
 		err := body(r, &b)
 		return func(s *game.State, me *game.Player, now time.Time, _ game.Rand) error {
-			return game.ChooseSpecialty(s, me, b.Specialty, now)
+			return game.Choose(s, me, b.Specialty, b.Style, now)
 		}, err
 	})
 	act("ack", func(r *http.Request) (service.Action, error) {
@@ -105,20 +107,24 @@ func (a *API) Handler() http.Handler {
 		return func(s *game.State, me *game.Player, _ time.Time, _ game.Rand) error { return game.Ack(s, me, b.Seq) }, err
 	})
 	act("question", func(r *http.Request) (service.Action, error) {
-		var b struct{ Key string }
+		var b struct{ Theme, Tone string }
 		err := body(r, &b)
 		return func(s *game.State, me *game.Player, now time.Time, rd game.Rand) error {
-			return game.AskQuestion(s, me, b.Key, now, rd)
+			return game.AskQuestion(s, me, b.Theme, b.Tone, now, rd)
 		}, err
+	})
+	act("questions/done", func(r *http.Request) (service.Action, error) {
+		return func(s *game.State, me *game.Player, _ time.Time, _ game.Rand) error { return game.PassQuestions(s, me) }, nil
 	})
 	act("offer", func(r *http.Request) (service.Action, error) {
 		var b struct {
+			Action  string
 			Amount  float64
 			Percent float64
 		}
 		err := body(r, &b)
 		return func(s *game.State, me *game.Player, now time.Time, _ game.Rand) error {
-			return game.PlaceOffer(s, me, int64(b.Amount), b.Percent, now)
+			return game.PlaceOffer(s, me, b.Action, int64(b.Amount), b.Percent, now)
 		}, err
 	})
 	act("counter", func(r *http.Request) (service.Action, error) {

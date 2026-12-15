@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useCountdown, useRoom } from '../lib/useRoom'
 import type { GameState, Session } from '../lib/types'
-import { brlShort, SEGMENTS, STATUS_LABEL } from '../lib/format'
+import { brlShort, SEGMENTS, STATUS_LABEL, STYLES, stars } from '../lib/format'
 import { Logo, Panel, SharkAvatar, Timer } from '../components/pixel'
 import { isMuted, play, setMuted } from '../lib/sound'
 import { Lobby } from '../phases/Lobby'
@@ -28,11 +28,13 @@ const PHASE_TOTAL = (s: GameState) => {
   switch (s.room.status) {
     case 'pitch': return st.pitch_time
     case 'questions': return st.question_time
-    case 'auction': return st.auction_time
-    case 'counter': return Math.max(20, Math.floor(st.auction_time / 2))
+    case 'auction': return s.room.round <= 1 ? st.auction_time : s.room.round === 2 ? Math.max(15, Math.floor((st.auction_time * 2) / 3)) : Math.max(12, Math.floor(st.auction_time / 2))
+    case 'exclusive': return 20
+    case 'counter': return 20
     case 'specialty': return 45
     case 'verdict': return 10
     case 'portfolio': return 45
+    case 'simulation': return st.sim_speed === 'lenta' ? 48 : st.sim_speed === 'rapida' ? 16 : 30
     default: return 0
   }
 }
@@ -57,6 +59,7 @@ export function Game({ session, onLeave }: { session: Session; onLeave: (forget:
         if (top.kind === 'deal') play('deal')
         else if (top.kind === 'nodeal') play('fail')
         else if (top.kind === 'offer') play('coin')
+        else if (top.kind === 'twist') play('phase')
       }
       lastFeed.current = top.id
     }
@@ -93,7 +96,7 @@ export function Game({ session, onLeave }: { session: Session; onLeave: (forget:
         <div className="min-w-0">
           <div className="font-pixel text-[10px] truncate max-w-[220px]">{s.room.name}</div>
           <div className="text-base text-muted">Sala <b className="text-gold">{s.room.code}</b> · {STATUS_LABEL[s.room.status]}
-            {['pitch', 'questions', 'auction', 'counter', 'verdict'].includes(s.room.status) && ` · Empresa ${Math.min(s.room.current_idx + 1, s.room.total_companies)}/${s.room.total_companies}`}
+            {['pitch', 'questions', 'exclusive', 'auction', 'counter', 'verdict'].includes(s.room.status) && ` · Empresa ${Math.min(s.room.current_idx + 1, s.room.total_companies)}/${s.room.total_companies}`}
           </div>
         </div>
         <div className="flex-1" />
@@ -136,6 +139,7 @@ function PhaseView(p: PhaseProps) {
     case 'specialty': return <SpecialtyPhase {...p} />
     case 'pitch': return <PitchPhase {...p} />
     case 'questions': return <QuestionsPhase {...p} />
+    case 'exclusive':
     case 'auction':
     case 'counter': return <AuctionPhase {...p} />
     case 'verdict': return <VerdictPhase {...p} />
@@ -162,7 +166,11 @@ function SharksList({ s }: { s: GameState }) {
                   {p.left && <span className="text-danger text-base"> · saiu</span>}
                 </div>
                 <div className="text-base text-muted">
-                  {p.specialty ? `${SEGMENTS[p.specialty].icon} ${SEGMENTS[p.specialty].label}` : '—'} · {holdings} empresa(s)
+                  {p.specialty ? `${SEGMENTS[p.specialty].icon} ${SEGMENTS[p.specialty].label}` : '—'}{p.style && ` · ${STYLES[p.style].icon}`} · {holdings} empresa(s)
+                </div>
+                <div className="text-base">
+                  <span className="text-gold" title="Reputação">{stars(p.reputation)}</span>
+                  <span className="text-muted" title="Fichas de pergunta"> · ❓ {p.tokens.toLocaleString('pt-BR')}</span>
                 </div>
               </div>
               <div className="text-money text-lg">{brlShort(p.cash)}</div>
@@ -180,7 +188,7 @@ function Feed({ s }: { s: GameState }) {
   return (
     <Panel title="Mesa" className="!p-3" dark>
       <div ref={ref} className="max-h-64 overflow-auto scroll-thin text-lg leading-tight space-y-1 pr-1">
-        {s.feed.map((f) => <div key={f.id} className={f.kind === 'deal' ? 'text-money' : f.kind === 'nodeal' ? 'text-danger' : f.kind === 'answer' ? 'text-muted' : ''}>{f.text}</div>)}
+        {s.feed.map((f) => <div key={f.id} className={f.kind === 'deal' ? 'text-money' : f.kind === 'nodeal' ? 'text-danger' : f.kind === 'answer' ? 'text-muted' : f.kind === 'twist' ? 'text-gold' : ''}>{f.text}</div>)}
       </div>
     </Panel>
   )

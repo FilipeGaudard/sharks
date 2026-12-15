@@ -15,11 +15,10 @@ type SettingsInput struct {
 	QuestionTime *float64 `json:"question_time"`
 	AuctionTime  *float64 `json:"auction_time"`
 	SimSpeed     *string  `json:"sim_speed"`
-	SecretBids   *bool    `json:"secret_bids"`
 }
 
 func DefaultSettings() Settings {
-	return Settings{Capital: 1000000, Companies: 8, PitchTime: 45, QuestionTime: 25, AuctionTime: 45, SimSpeed: "normal", SecretBids: true}
+	return Settings{Capital: 1000000, Companies: 6, PitchTime: 30, QuestionTime: 40, AuctionTime: 30, SimSpeed: "normal"}
 }
 
 // CleanSettings aplica os padrões e limita cada valor ao intervalo permitido.
@@ -35,15 +34,12 @@ func CleanSettings(in *SettingsInput) Settings {
 		return clamp(*p, lo, hi)
 	}
 	d.Capital = int64(num(in.Capital, 1000000, 100000, 100000000))
-	d.Companies = int(num(in.Companies, 8, 3, 12))
-	d.PitchTime = int(num(in.PitchTime, 45, 10, 180))
-	d.QuestionTime = int(num(in.QuestionTime, 25, 10, 120))
-	d.AuctionTime = int(num(in.AuctionTime, 45, 15, 180))
+	d.Companies = int(num(in.Companies, 6, 6, 12))
+	d.PitchTime = int(num(in.PitchTime, 30, 10, 180))
+	d.QuestionTime = int(num(in.QuestionTime, 40, 15, 180))
+	d.AuctionTime = int(num(in.AuctionTime, 30, 15, 120))
 	if in.SimSpeed != nil && (*in.SimSpeed == "lenta" || *in.SimSpeed == "normal" || *in.SimSpeed == "rapida") {
 		d.SimSpeed = *in.SimSpeed
-	}
-	if in.SecretBids != nil {
-		d.SecretBids = *in.SecretBids
 	}
 	return d
 }
@@ -121,10 +117,10 @@ func NewRoom(code, name string, isPublic bool, maxPlayers int, st Settings, nick
 	if err != nil {
 		return nil, nil, err
 	}
-	p := &Player{ID: NewID(), Nickname: nick, Avatar: ((avatar % 8) + 8) % 8, Seat: 0, IsReady: true, AckSeq: -1, LastSeen: now, JoinedAt: now}
+	p := &Player{ID: NewID(), Nickname: nick, Avatar: ((avatar % 8) + 8) % 8, Seat: 0, IsReady: true, Reputation: 3, AckSeq: -1, LastSeen: now, JoinedAt: now}
 	s := &State{Room: Room{
 		ID: NewID(), Code: code, Name: name, IsPublic: isPublic, MaxPlayers: maxPlayers, Settings: st,
-		Status: StLobby, LeaderID: p.ID, QuestionOrder: []string{}, CreatedAt: now, UpdatedAt: now,
+		Status: StLobby, LeaderID: p.ID, CreatedAt: now, UpdatedAt: now,
 	}, Players: []*Player{p}}
 	s.log(now, "info", "🏢 Sala criada por %s.", p.Nickname)
 	return s, p, nil
@@ -164,7 +160,7 @@ func Join(s *State, nickname string, avatar int, now time.Time) (*Player, error)
 			return nil, fail("nickname_taken", "Já existe um Shark com esse apelido na sala.")
 		}
 	}
-	p := &Player{ID: NewID(), Nickname: nick, Avatar: ((avatar % 8) + 8) % 8, Seat: s.freeSeat(), AckSeq: -1, LastSeen: now, JoinedAt: now}
+	p := &Player{ID: NewID(), Nickname: nick, Avatar: ((avatar % 8) + 8) % 8, Seat: s.freeSeat(), Reputation: 3, AckSeq: -1, LastSeen: now, JoinedAt: now}
 	s.Players = append(s.Players, p)
 	s.log(now, "join", "🦈 %s entrou na sala.", p.Nickname)
 	return p, nil
@@ -322,12 +318,13 @@ func Start(s *State, me *Player, now time.Time) error {
 	s.dropGone()
 	for _, p := range s.Players {
 		p.Cash = s.Room.Settings.Capital
-		p.Specialty = ""
+		p.Specialty, p.Style = "", ""
+		p.Reputation, p.Tokens = 3, 0
 		p.AckSeq = -1
 	}
 	s.Questions, s.Offers, s.Companies = nil, nil, nil
 	s.Room.CurrentIdx = 0
-	s.Room.Counter, s.Room.Verdict = nil, nil
+	s.Room.Game = GameData{}
 	s.Room.GameNo++
 	s.log(now, "info", "🚀 A partida começou! Escolham suas especialidades.")
 	s.setPhase(StSpecialty, 45, now)
@@ -344,14 +341,15 @@ func PlayAgain(s *State, me *Player, now time.Time) error {
 	s.dropGone()
 	for _, p := range s.Players {
 		p.IsReady = p.ID == me.ID
-		p.Specialty = ""
+		p.Specialty, p.Style = "", ""
+		p.Reputation, p.Tokens = 3, 0
 		p.Cash = 0
 		p.AckSeq = -1
 	}
 	s.Questions, s.Offers, s.Companies = nil, nil, nil
 	s.Room.Status = StLobby
 	s.Room.CurrentIdx = 0
-	s.Room.Counter, s.Room.Verdict = nil, nil
+	s.Room.Game = GameData{}
 	s.Room.PhaseDeadline = nil
 	s.Room.PhaseSeq++
 	s.log(now, "info", "🔄 Nova partida! Voltando ao lobby.")
@@ -360,7 +358,16 @@ func PlayAgain(s *State, me *Player, now time.Time) error {
 
 var botNames = []string{"Bot Barracuda", "Bot Martelo", "Bot Tintureira", "Bot Byte Branco", "Bot Arraia", "Bot Moreia", "Bot Baleia Azul", "Bot Piranha", "Bot Megalodon", "Bot Peixe-Espada"}
 
-func AddBot(s *State, me *Player, now time.Time, r Rand) error {
+// BotLevels são os níveis de habilidade dos bots.
+var BotLevels = []string{"facil", "medio", "dificil"}
+
+func AddBot(s *State, me *Player, level string, now time.Time, r Rand) error {
+	if level == "" {
+		level = "medio"
+	}
+	if level != "facil" && level != "medio" && level != "dificil" {
+		return fail("invalid_input", "Nível de bot inválido.")
+	}
 	if err := needLeader(s, me, "Só o líder pode adicionar bots."); err != nil {
 		return err
 	}
@@ -386,9 +393,9 @@ func AddBot(s *State, me *Player, now time.Time, r Rand) error {
 	}
 	style := pick(r, []string{"cauteloso", "equilibrado", "agressivo"})
 	b := &Player{ID: NewID(), Nickname: name, Avatar: rint(r, 0, 7), Seat: s.freeSeat(), IsReady: true, IsBot: true,
-		BotStyle: style, AckSeq: -1, LastSeen: now, JoinedAt: now}
+		BotStyle: style, BotLevel: level, Reputation: 3, AckSeq: -1, LastSeen: now, JoinedAt: now}
 	s.Players = append(s.Players, b)
-	s.log(now, "join", "🤖 %s (%s) entrou na sala.", name, style)
+	s.log(now, "join", "🤖 %s (nível %s) entrou na sala.", name, levelLabel(level))
 	return nil
 }
 
@@ -407,4 +414,14 @@ func RemoveBot(s *State, me *Player, targetID string, now time.Time) error {
 		}
 	}
 	return fail("invalid_input", "Bot não encontrado.")
+}
+
+func levelLabel(l string) string {
+	switch l {
+	case "facil":
+		return "fácil"
+	case "dificil":
+		return "difícil"
+	}
+	return "médio"
 }

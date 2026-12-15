@@ -144,16 +144,14 @@ func (s *Store) Touch(ctx context.Context, playerID string, now time.Time) error
 func (s *Store) Load(ctx context.Context, tx pgx.Tx, roomID string) (*game.State, error) {
 	st := &game.State{}
 	r := &st.Room
-	var settings, counter, verdict []byte
+	var settings, gameData []byte
 	var leader *string
 	err := tx.QueryRow(ctx, `
 		select id::text, code, name, is_public, max_players, settings, status, leader_id::text, current_idx,
-		       question_turn, question_order::text[], counter, verdict, phase_seq, phase_started_at, phase_deadline,
-		       game_no, created_at, updated_at
+		       game, phase_seq, phase_started_at, phase_deadline, game_no, created_at, updated_at
 		  from rooms where id = $1::text::uuid for update`, roomID).Scan(
 		&r.ID, &r.Code, &r.Name, &r.IsPublic, &r.MaxPlayers, &settings, &r.Status, &leader, &r.CurrentIdx,
-		&r.QuestionTurn, &r.QuestionOrder, &counter, &verdict, &r.PhaseSeq, &r.PhaseStartedAt, &r.PhaseDeadline,
-		&r.GameNo, &r.CreatedAt, &r.UpdatedAt)
+		&gameData, &r.PhaseSeq, &r.PhaseStartedAt, &r.PhaseDeadline, &r.GameNo, &r.CreatedAt, &r.UpdatedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrNotFound
 	}
@@ -164,35 +162,26 @@ func (s *Store) Load(ctx context.Context, tx pgx.Tx, roomID string) (*game.State
 	if err := json.Unmarshal(settings, &r.Settings); err != nil {
 		return nil, err
 	}
-	if counter != nil {
-		r.Counter = &game.Counter{}
-		if err := json.Unmarshal(counter, r.Counter); err != nil {
-			return nil, err
-		}
-	}
-	if verdict != nil {
-		r.Verdict = &game.Verdict{}
-		if err := json.Unmarshal(verdict, r.Verdict); err != nil {
-			return nil, err
-		}
+	if err := json.Unmarshal(gameData, &r.Game); err != nil {
+		return nil, err
 	}
 
 	rows, err := tx.Query(ctx, `
-		select id::text, token_hash, nickname, avatar, seat, is_ready, specialty, cash, ack_seq, is_bot, bot_style,
-		       kicked, left_room, last_seen, joined_at
+		select id::text, token_hash, nickname, avatar, seat, is_ready, specialty, style, reputation, tokens, cash, ack_seq,
+		       is_bot, bot_style, bot_level, kicked, left_room, last_seen, joined_at
 		  from players where room_id = $1::text::uuid order by joined_at, seat`, roomID)
 	if err != nil {
 		return nil, err
 	}
 	for rows.Next() {
 		p := &game.Player{}
-		var spec, style *string
-		if err := rows.Scan(&p.ID, &p.TokenHash, &p.Nickname, &p.Avatar, &p.Seat, &p.IsReady, &spec, &p.Cash, &p.AckSeq,
-			&p.IsBot, &style, &p.Kicked, &p.Left, &p.LastSeen, &p.JoinedAt); err != nil {
+		var spec, style, botStyle, botLevel *string
+		if err := rows.Scan(&p.ID, &p.TokenHash, &p.Nickname, &p.Avatar, &p.Seat, &p.IsReady, &spec, &style, &p.Reputation,
+			&p.Tokens, &p.Cash, &p.AckSeq, &p.IsBot, &botStyle, &botLevel, &p.Kicked, &p.Left, &p.LastSeen, &p.JoinedAt); err != nil {
 			rows.Close()
 			return nil, err
 		}
-		p.Specialty, p.BotStyle = deref(spec), deref(style)
+		p.Specialty, p.Style, p.BotStyle, p.BotLevel = deref(spec), deref(style), deref(botStyle), deref(botLevel)
 		st.Players = append(st.Players, p)
 	}
 	if err := rows.Err(); err != nil {
@@ -230,6 +219,12 @@ func (s *Store) Load(ctx context.Context, tx pgx.Tx, roomID string) (*game.State
 			rows.Close()
 			return nil, err
 		}
+		if c.Hidden.Mood == nil {
+			c.Hidden.Mood = map[string]float64{}
+		}
+		if c.Hidden.Affinity == nil {
+			c.Hidden.Affinity = map[string]float64{}
+		}
 		if sim != nil {
 			c.Sim = &game.Sim{}
 			if err := json.Unmarshal(sim, c.Sim); err != nil {
@@ -243,35 +238,37 @@ func (s *Store) Load(ctx context.Context, tx pgx.Tx, roomID string) (*game.State
 		return nil, err
 	}
 
-	rows, err = tx.Query(ctx, `
-		select company_idx, player_id::text, turn, options, chosen, answer, asked_at
-		  from questions where room_id = $1::text::uuid order by company_idx, turn`, roomID)
+	rows, err = tx.Query(ctx, `select data from questions where room_id = $1::text::uuid order by seq`, roomID)
 	if err != nil {
 		return nil, err
 	}
 	for rows.Next() {
+		var raw []byte
 		q := &game.Question{}
-		var chosen, answer *string
-		if err := rows.Scan(&q.CompanyIdx, &q.PlayerID, &q.Turn, &q.Options, &chosen, &answer, &q.AskedAt); err != nil {
+		if err := rows.Scan(&raw); err == nil {
+			err = json.Unmarshal(raw, q)
+		}
+		if err != nil {
 			rows.Close()
 			return nil, err
 		}
-		q.Chosen, q.Answer = deref(chosen), deref(answer)
 		st.Questions = append(st.Questions, q)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
 
-	rows, err = tx.Query(ctx, `
-		select company_idx, player_id::text, amount, percent, updated_at
-		  from offers where room_id = $1::text::uuid order by updated_at`, roomID)
+	rows, err = tx.Query(ctx, `select data from offers where room_id = $1::text::uuid order by seq`, roomID)
 	if err != nil {
 		return nil, err
 	}
 	for rows.Next() {
+		var raw []byte
 		o := &game.Offer{}
-		if err := rows.Scan(&o.CompanyIdx, &o.PlayerID, &o.Amount, &o.Percent, &o.UpdatedAt); err != nil {
+		if err := rows.Scan(&raw); err == nil {
+			err = json.Unmarshal(raw, o)
+		}
+		if err != nil {
 			rows.Close()
 			return nil, err
 		}
@@ -302,24 +299,17 @@ func (s *Store) Load(ctx context.Context, tx pgx.Tx, roomID string) (*game.State
 func (s *Store) Save(ctx context.Context, tx pgx.Tx, st *game.State, now time.Time) error {
 	r := &st.Room
 	r.UpdatedAt = now
-	order := r.QuestionOrder
-	if order == nil {
-		order = []string{}
-	}
 	_, err := tx.Exec(ctx, `
-		insert into rooms (id, code, name, is_public, max_players, settings, status, leader_id, current_idx, question_turn,
-		                   question_order, counter, verdict, phase_seq, phase_started_at, phase_deadline, game_no, created_at, updated_at)
-		values ($1::text::uuid, $2, $3, $4, $5, $6::jsonb, $7, $8::text::uuid, $9, $10,
-		        $11::text[]::uuid[], $12::jsonb, $13::jsonb, $14, $15, $16, $17, $18, $19)
+		insert into rooms (id, code, name, is_public, max_players, settings, status, leader_id, current_idx,
+		                   game, phase_seq, phase_started_at, phase_deadline, game_no, created_at, updated_at)
+		values ($1::text::uuid, $2, $3, $4, $5, $6::jsonb, $7, $8::text::uuid, $9, $10::jsonb, $11, $12, $13, $14, $15, $16)
 		on conflict (id) do update set
 		  name = excluded.name, is_public = excluded.is_public, max_players = excluded.max_players, settings = excluded.settings,
-		  status = excluded.status, leader_id = excluded.leader_id, current_idx = excluded.current_idx,
-		  question_turn = excluded.question_turn, question_order = excluded.question_order, counter = excluded.counter,
-		  verdict = excluded.verdict, phase_seq = excluded.phase_seq, phase_started_at = excluded.phase_started_at,
+		  status = excluded.status, leader_id = excluded.leader_id, current_idx = excluded.current_idx, game = excluded.game,
+		  phase_seq = excluded.phase_seq, phase_started_at = excluded.phase_started_at,
 		  phase_deadline = excluded.phase_deadline, game_no = excluded.game_no, updated_at = excluded.updated_at`,
 		r.ID, r.Code, r.Name, r.IsPublic, r.MaxPlayers, jsonArg(r.Settings, false), r.Status, nullable(r.LeaderID), r.CurrentIdx,
-		r.QuestionTurn, order, jsonArg(r.Counter, r.Counter == nil), jsonArg(r.Verdict, r.Verdict == nil), r.PhaseSeq,
-		r.PhaseStartedAt, r.PhaseDeadline, r.GameNo, r.CreatedAt, r.UpdatedAt)
+		jsonArg(r.Game, false), r.PhaseSeq, r.PhaseStartedAt, r.PhaseDeadline, r.GameNo, r.CreatedAt, r.UpdatedAt)
 	if err != nil {
 		return fmt.Errorf("gravar sala: %w", err)
 	}
@@ -329,15 +319,16 @@ func (s *Store) Save(ctx context.Context, tx pgx.Tx, st *game.State, now time.Ti
 		ids = append(ids, p.ID)
 		// last_seen usa o maior valor: o WebSocket marca presença sem travar a sala
 		_, err := tx.Exec(ctx, `
-			insert into players (id, room_id, token_hash, nickname, avatar, seat, is_ready, specialty, cash, ack_seq,
-			                     is_bot, bot_style, kicked, left_room, last_seen, joined_at)
-			values ($1::text::uuid, $2::text::uuid, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
+			insert into players (id, room_id, token_hash, nickname, avatar, seat, is_ready, specialty, style, reputation, tokens,
+			                     cash, ack_seq, is_bot, bot_style, bot_level, kicked, left_room, last_seen, joined_at)
+			values ($1::text::uuid, $2::text::uuid, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20)
 			on conflict (id) do update set
 			  nickname = excluded.nickname, avatar = excluded.avatar, seat = excluded.seat, is_ready = excluded.is_ready,
-			  specialty = excluded.specialty, cash = excluded.cash, ack_seq = excluded.ack_seq, kicked = excluded.kicked,
+			  specialty = excluded.specialty, style = excluded.style, reputation = excluded.reputation, tokens = excluded.tokens,
+			  cash = excluded.cash, ack_seq = excluded.ack_seq, kicked = excluded.kicked,
 			  left_room = excluded.left_room, last_seen = greatest(players.last_seen, excluded.last_seen)`,
-			p.ID, r.ID, p.TokenHash, p.Nickname, p.Avatar, p.Seat, p.IsReady, nullable(p.Specialty), p.Cash, p.AckSeq,
-			p.IsBot, nullable(p.BotStyle), p.Kicked, p.Left, p.LastSeen, p.JoinedAt)
+			p.ID, r.ID, p.TokenHash, p.Nickname, p.Avatar, p.Seat, p.IsReady, nullable(p.Specialty), nullable(p.Style), p.Reputation,
+			p.Tokens, p.Cash, p.AckSeq, p.IsBot, nullable(p.BotStyle), nullable(p.BotLevel), p.Kicked, p.Left, p.LastSeen, p.JoinedAt)
 		if err != nil {
 			return fmt.Errorf("gravar jogador: %w", err)
 		}
@@ -366,25 +357,15 @@ func (s *Store) Save(ctx context.Context, tx pgx.Tx, st *game.State, now time.Ti
 			return fmt.Errorf("gravar empresa: %w", err)
 		}
 	}
-	for _, q := range st.Questions {
-		opts := q.Options
-		if opts == nil {
-			opts = []string{}
-		}
-		_, err := tx.Exec(ctx, `
-			insert into questions (room_id, company_idx, player_id, turn, options, chosen, answer, asked_at)
-			values ($1::text::uuid, $2, $3::text::uuid, $4, $5, $6, $7, $8)`,
-			r.ID, q.CompanyIdx, q.PlayerID, q.Turn, opts, nullable(q.Chosen), nullable(q.Answer), q.AskedAt)
-		if err != nil {
+	for i, q := range st.Questions {
+		if _, err := tx.Exec(ctx, `insert into questions (room_id, seq, data) values ($1::text::uuid, $2, $3::jsonb)`,
+			r.ID, i, jsonArg(q, false)); err != nil {
 			return fmt.Errorf("gravar pergunta: %w", err)
 		}
 	}
-	for _, o := range st.Offers {
-		_, err := tx.Exec(ctx, `
-			insert into offers (room_id, company_idx, player_id, amount, percent, updated_at)
-			values ($1::text::uuid, $2, $3::text::uuid, $4, $5, $6)`,
-			r.ID, o.CompanyIdx, o.PlayerID, o.Amount, o.Percent, o.UpdatedAt)
-		if err != nil {
+	for i, o := range st.Offers {
+		if _, err := tx.Exec(ctx, `insert into offers (room_id, seq, data) values ($1::text::uuid, $2, $3::jsonb)`,
+			r.ID, i, jsonArg(o, false)); err != nil {
 			return fmt.Errorf("gravar oferta: %w", err)
 		}
 	}

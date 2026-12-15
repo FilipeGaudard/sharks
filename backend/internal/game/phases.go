@@ -6,252 +6,236 @@ import (
 	"time"
 )
 
+// Fases de uma partida:
+//
+//	lobby → specialty → [ pitch → questions → (exclusive) → auction ⟲ → (counter) → verdict ] × N
+//	      → portfolio → simulation → results
+
 // ---------------------------------------------------------------------
 // Abertura de fases
 // ---------------------------------------------------------------------
 
 func (s *State) openPitch(now time.Time) {
-	s.Room.Counter, s.Room.Verdict = nil, nil
-	s.Room.QuestionTurn = 0
-	// o primeiro a perguntar muda a cada empresa
-	ps := s.active()
-	key := func(p *Player) int { return ((p.Seat-s.Room.CurrentIdx)%10 + 10) % 10 }
-	sort.SliceStable(ps, func(i, j int) bool { return key(ps[i]) < key(ps[j]) })
-	s.Room.QuestionOrder = []string{}
-	for _, p := range ps {
-		s.Room.QuestionOrder = append(s.Room.QuestionOrder, p.ID)
-	}
+	s.Room.Game = GameData{Results: s.Room.Game.Results}
 	c := s.current().Pub
-	s.log(now, "pitch", "🎤 %s entra no tanque com a %s (%s).", c.Founder, c.Name, c.SegmentLabel)
+	s.log(now, "pitch", "🎤 %s entra no tanque com a %s (%s, %s).", c.Founder, c.Name, c.SegmentLabel, c.StageLabel)
 	s.setPhase(StPitch, s.Room.Settings.PitchTime, now)
 }
 
-func (s *State) openAuction(now time.Time) {
-	s.log(now, "auction", "💰 Leilão aberto! Façam suas ofertas.")
-	s.setPhase(StAuction, s.Room.Settings.AuctionTime, now)
-}
-
-func (s *State) openQuestionTurn(now time.Time, r Rand) {
-	// pula jogadores que já saíram
-	var pid string
-	for {
-		pid = s.turnPlayer()
-		if pid == "" {
-			s.openAuction(now)
-			return
-		}
-		if p := s.Player(pid); p != nil && p.Active() {
-			break
-		}
-		s.Room.QuestionTurn++
-	}
-	used := map[string]bool{}
-	for _, q := range s.Questions {
-		if q.CompanyIdx == s.Room.CurrentIdx && q.Chosen != "" {
-			used[q.Chosen] = true
-		}
-	}
-	var free []string
-	for _, k := range questionKeys {
-		if !used[k] {
-			free = append(free, k)
-		}
-	}
-	opts := shuffled(r, free)
-	if len(opts) > 3 {
-		opts = opts[:3]
-	}
-	if s.question(s.Room.CurrentIdx, pid) == nil {
-		s.Questions = append(s.Questions, &Question{CompanyIdx: s.Room.CurrentIdx, PlayerID: pid, Turn: s.Room.QuestionTurn, Options: opts})
-	}
+func (s *State) openQuestions(now time.Time) {
+	s.Room.Game.Passed = nil
 	s.setPhase(StQuestions, s.Room.Settings.QuestionTime, now)
 }
 
+func (s *State) openAuction(now time.Time) {
+	s.Room.Game.Round = 1
+	s.Room.Game.Reply = nil
+	n := s.current().Pub.Rounds
+	if n == 1 {
+		s.log(now, "auction", "💰 Negociação aberta! Rodada única: façam sua melhor oferta.")
+	} else {
+		s.log(now, "auction", "💰 Negociação aberta! Serão até %d rodadas.", n)
+	}
+	s.setPhase(StAuction, s.Room.Settings.AuctionTime, now)
+}
+
+// roundSeconds: a abertura usa o tempo configurado; as rodadas seguintes são mais curtas.
+func (s *State) roundSeconds(round int) int {
+	t := s.Room.Settings.AuctionTime
+	switch round {
+	case 1:
+		return t
+	case 2:
+		return int(math.Max(15, float64(t)*2/3))
+	}
+	return int(math.Max(12, float64(t)/2))
+}
+
 // ---------------------------------------------------------------------
-// Leilão
+// Negócio
 // ---------------------------------------------------------------------
 
-// closeDeal fecha um negócio. Confere o saldo de novo no momento do fechamento.
+// closeDeal fecha um negócio. O dinheiro sai do Shark e entra no caixa da empresa.
 func (s *State) closeDeal(p *Player, amount int64, percent float64, note string, now time.Time) bool {
 	if p == nil || p.Cash < amount || !p.Active() {
 		return false
 	}
 	c := s.current()
 	p.Cash -= amount
+	c.Hidden.Real.Cash += float64(amount)
 	c.Status, c.WinnerID, c.DealAmount, c.DealPercent = "sold", p.ID, amount, percent
-	s.Room.Verdict = &Verdict{Result: "deal", PlayerID: p.ID, Nickname: p.Nickname, Amount: amount, Percent: percent, Note: note}
+	s.Room.Game.Verdict = &Verdict{Result: "deal", PlayerID: p.ID, Nickname: p.Nickname, Amount: amount, Percent: percent, Note: note}
+	s.Room.Game.Counter, s.Room.Game.Queue = nil, nil
 	s.log(now, "deal", "🤝 NEGÓCIO FECHADO! %s investe %s por %s%% da %s.", p.Nickname, Brl(amount), pct(percent), c.Pub.Name)
+	s.reveal()
+	s.setPhase(StVerdict, 10, now)
 	return true
 }
 
 func (s *State) noDeal(note string, now time.Time) {
 	c := s.current()
 	c.Status = "unsold"
-	s.Room.Verdict = &Verdict{Result: "none", Note: note}
+	s.Room.Game.Verdict = &Verdict{Result: "none", Note: note}
+	s.Room.Game.Counter, s.Room.Game.Queue = nil, nil
 	s.log(now, "nodeal", "🚪 %s sai do tanque sem acordo. %s", c.Pub.Name, note)
+	s.reveal()
+	s.setPhase(StVerdict, 10, now)
 }
 
-// resolveAuction: o empreendedor avalia as ofertas recebidas.
-func (s *State) resolveAuction(now time.Time) {
-	c := s.current()
-	va, ask, flex := float64(c.Pub.Valuation), float64(c.Pub.AskAmount), c.Hidden.Flex
-
-	nOffers := 0
-	type cand struct {
-		o   *Offer
-		p   *Player
-		eff float64
-	}
-	var cands []cand
+// reveal mostra à mesa os termos atuais de todas as ofertas da empresa no palco.
+func (s *State) reveal() {
 	for _, o := range s.Offers {
-		if o.CompanyIdx != c.Idx || o.Amount <= 0 {
+		if o.CompanyIdx == s.Room.CurrentIdx {
+			o.ShownAmount, o.ShownPercent, o.ShownRound = o.Amount, o.Percent, s.Room.Game.Round
+		}
+	}
+}
+
+type candidate struct {
+	o     *Offer
+	p     *Player
+	score float64
+}
+
+// candidates devolve as ofertas que o fundador considera, da melhor para a pior.
+func (s *State) candidates() (list []candidate, blocked []ReplyLine) {
+	c := s.current()
+	var offended []candidate
+	for _, o := range s.Offers {
+		if o.CompanyIdx != c.Idx || o.Out || o.Amount <= 0 {
 			continue
 		}
-		nOffers++
 		p := s.Player(o.PlayerID)
 		if p == nil || !p.Active() || p.Cash < o.Amount {
 			continue
 		}
-		// valuation efetivo: o especialista do segmento vale +15%
-		eff := float64(o.Amount) * 100.0 / o.Percent
-		if p.Specialty == c.Pub.Segment {
-			eff *= 1.15
+		if c.Pub.MinValuation > 0 && preMoney(o.Amount, o.Percent) < float64(c.Pub.MinValuation) {
+			blocked = append(blocked, ReplyLine{PlayerID: p.ID, Kind: "min"})
+			continue
 		}
-		cands = append(cands, cand{o, p, eff})
+		cd := candidate{o, p, s.score(c, p, o.Amount, o.Percent)}
+		if contains(c.Hidden.Offended, p.ID) {
+			offended = append(offended, cd)
+			continue
+		}
+		list = append(list, cd)
 	}
-	if nOffers == 0 {
-		s.noDeal("Nenhum Shark fez oferta.", now)
-		s.setPhase(StVerdict, 10, now)
-		return
+	// o fundador ofendido só fala com esse Shark se ele for o único interessado
+	if len(list) == 0 {
+		list = offended
+	} else {
+		for _, cd := range offended {
+			blocked = append(blocked, ReplyLine{PlayerID: cd.p.ID, Kind: "blocked"})
+		}
 	}
-	if len(cands) == 0 {
-		s.noDeal("As ofertas não cabiam no saldo dos Sharks.", now)
-		s.setPhase(StVerdict, 10, now)
-		return
-	}
-	sort.SliceStable(cands, func(i, j int) bool {
-		a, b := cands[i], cands[j]
-		if a.eff != b.eff {
-			return a.eff > b.eff
+	sort.SliceStable(list, func(i, j int) bool {
+		a, b := list[i], list[j]
+		if a.score != b.score {
+			return a.score > b.score
 		}
 		if a.o.Amount != b.o.Amount {
 			return a.o.Amount > b.o.Amount
 		}
 		return a.o.UpdatedAt.Before(b.o.UpdatedAt)
 	})
-	best := cands[0]
-
-	if best.eff >= flex*va && float64(best.o.Amount) >= ask*0.5 {
-		s.closeDeal(best.p, best.o.Amount, best.o.Percent, c.Pub.Founder+" aceitou a oferta de "+best.p.Nickname+".", now)
-		s.setPhase(StVerdict, 10, now)
-		return
-	}
-
-	if best.eff >= 0.55*va {
-		// contraproposta: mais dinheiro (se o Shark tiver) e/ou menos participação
-		cAmount := int64(math.Ceil(ask*0.5/1000) * 1000)
-		if best.o.Amount > cAmount {
-			cAmount = best.o.Amount
-		}
-		if cAmount > best.p.Cash {
-			cAmount = best.o.Amount
-		}
-		target := va * (flex + 1) / 2
-		cPct := roundTo(clamp(float64(cAmount)*100.0/target, 1, best.o.Percent), 1)
-		s.Room.Counter = &Counter{PlayerID: best.p.ID, Nickname: best.p.Nickname, OfferAmount: best.o.Amount,
-			OfferPercent: best.o.Percent, Amount: cAmount, Percent: cPct}
-		s.log(now, "counter", "🔁 %s faz uma contraproposta a %s: %s por %s%%.", c.Pub.Founder, best.p.Nickname, Brl(cAmount), pct(cPct))
-		secs := s.Room.Settings.AuctionTime / 2
-		if secs < 20 {
-			secs = 20
-		}
-		s.setPhase(StCounter, secs, now)
-		return
-	}
-
-	s.noDeal(c.Pub.Founder+" achou as ofertas baixas demais.", now)
-	s.setPhase(StVerdict, 10, now)
+	return list, blocked
 }
 
-// ---------------------------------------------------------------------
-// Simulação
-// ---------------------------------------------------------------------
+// resolveRound: o fundador reage às ofertas da rodada.
+func (s *State) resolveRound(now time.Time) {
+	c := s.current()
+	g := &s.Room.Game
+	round := g.Round
+	need := required(c, round)
+	list, blocked := s.candidates()
+	s.reveal()
 
-func strp(v string) *string { return &v }
-
-// runSimulation calcula os 4 trimestres de todas as empresas de uma vez.
-func (s *State) runSimulation(r Rand) {
-	for _, c := range s.Companies {
-		h := c.Hidden
-		va := float64(c.Pub.Valuation)
-		v0 := va * h.Fair
-		v := v0
-		spec := false
-		if w := s.Player(c.WinnerID); w != nil {
-			spec = w.Specialty == c.Pub.Segment
-		}
-		outcome := "normal"
-		timeline := []SimPoint{}
-		for qt := 1; qt <= 4; qt++ {
-			base := (h.Quality-50)/450.0 + rnd(r, -0.06, 0.06)
-			if spec {
-				base += 0.04
-			}
-			var ev, txt string
-			eff := 0.0
-			if r.Float64() < float64(h.Acq)/450.0 {
-				ev, eff, txt = "aquisicao", rnd(r, 0.3, 1.0), "Proposta de aquisição aceita! Uma gigante comprou a empresa."
-			} else if r.Float64() < 0.42 {
-				roll := r.Float64()
-				crise := 0.40 + float64(100-h.Fin)/600.0
-				switch {
-				case roll < 0.13:
-					ev, eff, txt = "viral", rnd(r, 0.25, 0.6), "A empresa viralizou nas redes!"
-				case roll < 0.26:
-					ev, eff, txt = "clientes", -rnd(r, 0.10, 0.25), "Perda de clientes importantes."
-				case roll < 0.40:
-					ev, eff, txt = "contrato", rnd(r, 0.15, 0.35), "Fechou um grande contrato!"
-				case roll < crise:
-					ev, eff, txt = "crise", -rnd(r, 0.20, 0.45), "Crise financeira no caixa."
-				case roll < 0.62:
-					ev, eff, txt = "expansao", rnd(r, 0.10, 0.30)*float64(h.Grow)/60.0, "Expansão para novas cidades."
-				case roll < 0.62+float64(h.Comp)/400.0:
-					ev, eff, txt = "concorrente", -rnd(r, 0.10, 0.30), "Um concorrente forte entrou no mercado."
-				default:
-					ev, eff, txt = "custos", -rnd(r, 0.05, 0.15), "Aumento de custos dos insumos."
-				}
-				if spec && eff < 0 {
-					eff *= 0.6
-					txt += " (o Shark especialista segurou o impacto)"
-				}
-				if spec && eff > 0 {
-					eff *= 1.1
-				}
-			}
-			v *= 1 + base + eff
-			if v < va*0.08 {
-				v, outcome = 0, "falencia"
-				timeline = append(timeline, SimPoint{Q: qt, Value: 0, Event: strp("falencia"), Text: strp("A empresa quebrou e fechou as portas."), Change: -1})
-				break
-			}
-			pt := SimPoint{Q: qt, Value: int64(math.Round(v)), Change: roundTo(base+eff, 3)}
-			if ev != "" {
-				pt.Event, pt.Text = strp(ev), strp(txt)
-			}
-			timeline = append(timeline, pt)
-			if ev == "aquisicao" {
-				outcome = "aquisicao"
-				break
-			}
-		}
-		sim := &Sim{StartValue: int64(math.Round(v0)), FinalValue: int64(math.Round(v)), Timeline: timeline, Outcome: outcome, Specialist: spec}
-		if c.WinnerID != "" {
-			stake := int64(math.Round(v * c.DealPercent / 100.0))
-			profit := stake - c.DealAmount
-			sim.StakeValue, sim.Profit = &stake, &profit
-		}
-		c.Sim = sim
+	if len(list) > 0 && list[0].score >= need {
+		best := list[0]
+		s.closeDeal(best.p, best.o.Amount, best.o.Percent, c.Pub.Founder+" aceitou a oferta de "+best.p.Nickname+".", now)
+		return
 	}
+
+	// quem ainda está na mesa?
+	alive := 0
+	for _, p := range s.active() {
+		if o := s.offer(c.Idx, p.ID); o == nil || !o.Out {
+			alive++
+		}
+	}
+	if alive == 0 {
+		s.noDeal("Todos os Sharks saíram.", now)
+		return
+	}
+
+	last := round >= c.Pub.Rounds
+	// contrapropostas: às duas melhores ofertas que chegaram perto
+	nextNeed := need
+	if !last {
+		nextNeed = required(c, round+1)
+	}
+	reply := &Reply{Round: round, Lines: blocked}
+	var queue []Counter
+	for i, cd := range list {
+		if i < 2 && cd.score >= need-0.10 {
+			if amount, percent, ok := s.counterTerms(c, cd.p, cd.o.Amount, nextNeed); ok {
+				reply.Lines = append(reply.Lines, ReplyLine{PlayerID: cd.p.ID, Kind: "counter", Amount: amount, Percent: percent})
+				queue = append(queue, Counter{PlayerID: cd.p.ID, Nickname: cd.p.Nickname, Amount: amount, Percent: percent})
+				continue
+			}
+		}
+		reply.Lines = append(reply.Lines, ReplyLine{PlayerID: cd.p.ID, Kind: "low"})
+	}
+	g.Reply = reply
+
+	if !last {
+		for _, l := range reply.Lines {
+			if l.Kind == "counter" {
+				s.log(now, "counter", "🔁 %s para %s: \"Fecho por %s em troca de %s%%.\"", c.Pub.Founder, s.Player(l.PlayerID).Nickname, Brl(l.Amount), pct(l.Percent))
+			}
+		}
+		if len(queue) == 0 {
+			s.log(now, "info", "🙅 %s achou as ofertas baixas. Nova rodada!", c.Pub.Founder)
+		}
+		g.Round++
+		s.setPhase(StAuction, s.roundSeconds(g.Round), now)
+		return
+	}
+
+	// última rodada: contraproposta final ao melhor; se ele recusar, o fundador consulta o segundo
+	if len(queue) == 0 {
+		if len(list) == 0 {
+			s.noDeal("Nenhuma oferta válida na mesa.", now)
+		} else {
+			s.noDeal(c.Pub.Founder+" achou as ofertas baixas demais.", now)
+		}
+		return
+	}
+	s.openCounter(queue, now)
+}
+
+func (s *State) openCounter(queue []Counter, now time.Time) {
+	c := s.current()
+	g := &s.Room.Game
+	g.Counter, g.Queue = &queue[0], queue[1:]
+	s.log(now, "counter", "🔁 Contraproposta final de %s a %s: %s por %s%%.", c.Pub.Founder, g.Counter.Nickname, Brl(g.Counter.Amount), pct(g.Counter.Percent))
+	s.setPhase(StCounter, 20, now)
+}
+
+// respondCounter resolve a contraproposta final. Recusar custa reputação.
+func (s *State) respondCounter(p *Player, accept bool, now time.Time) {
+	g := &s.Room.Game
+	ct := g.Counter
+	if accept && s.closeDeal(p, ct.Amount, ct.Percent, p.Nickname+" aceitou a contraproposta.", now) {
+		return
+	}
+	p.Reputation = clamp(p.Reputation-0.5, 1, 5)
+	s.log(now, "nodeal", "❌ %s recusou a contraproposta e perdeu meia estrela de reputação.", p.Nickname)
+	if len(g.Queue) > 0 {
+		s.openCounter(g.Queue, now)
+		return
+	}
+	s.noDeal(p.Nickname+" recusou a contraproposta.", now)
 }
 
 // ---------------------------------------------------------------------
@@ -260,43 +244,56 @@ func (s *State) runSimulation(r Rand) {
 
 // advance encerra a fase atual. É chamado quando o prazo vence ou todos agiram.
 func (s *State) advance(now time.Time, r Rand) {
+	g := &s.Room.Game
 	switch s.Room.Status {
 	case StSpecialty:
-		// quem não escolheu recebe uma especialidade livre ao acaso
+		// quem não escolheu recebe especialidade e estilo ao acaso
 		for _, p := range s.active() {
-			if p.Specialty != "" {
-				continue
-			}
-			taken := map[string]bool{}
-			for _, o := range s.active() {
-				taken[o.Specialty] = true
-			}
-			var free []string
-			for _, seg := range Segments {
-				if !taken[seg] {
-					free = append(free, seg)
+			if p.Specialty == "" {
+				taken := map[string]bool{}
+				for _, o := range s.active() {
+					taken[o.Specialty] = true
+				}
+				var free []string
+				for _, seg := range Segments {
+					if !taken[seg] {
+						free = append(free, seg)
+					}
+				}
+				if len(free) > 0 {
+					p.Specialty = pick(r, free)
 				}
 			}
-			if len(free) > 0 {
-				p.Specialty = pick(r, free)
+			if p.Style == "" {
+				p.Style = pick(r, Styles)
 			}
+			p.Tokens = math.Ceil(1.5 * float64(s.Room.Settings.Companies))
 		}
 		genCompanies(s, r)
 		s.Room.CurrentIdx = 0
 		s.log(now, "info", "🦈 Os Sharks estão prontos. Que comecem os pitches!")
 		s.openPitch(now)
 	case StPitch:
-		s.openQuestionTurn(now, r)
+		s.openQuestions(now)
 	case StQuestions:
-		// tempo esgotado: o jogador perde a vez
-		s.Room.QuestionTurn++
-		s.openQuestionTurn(now, r)
+		if p := s.Player(g.ExclusiveID); p != nil && p.Active() {
+			s.setPhase(StExclusive, 20, now)
+		} else {
+			s.openAuction(now)
+		}
+	case StExclusive:
+		if p := s.Player(g.ExclusiveID); p != nil {
+			s.log(now, "info", "⌛ %s não fez a oferta exclusiva.", p.Nickname)
+		}
+		s.openAuction(now)
 	case StAuction:
-		s.resolveAuction(now)
+		s.resolveRound(now)
 	case StCounter:
-		s.log(now, "nodeal", "O tempo da contraproposta acabou.")
-		s.noDeal("A contraproposta não foi respondida a tempo.", now)
-		s.setPhase(StVerdict, 10, now)
+		if p := s.Player(g.Counter.PlayerID); p != nil {
+			s.respondCounter(p, false, now)
+		} else {
+			s.noDeal("A contraproposta não foi respondida.", now)
+		}
 	case StVerdict:
 		if s.Room.CurrentIdx+1 >= len(s.Companies) {
 			s.log(now, "info", "📊 Fim dos pitches! Confiram as carteiras.")
@@ -307,7 +304,7 @@ func (s *State) advance(now time.Time, r Rand) {
 		}
 	case StPortfolio:
 		s.runSimulation(r)
-		s.log(now, "info", "📈 O mercado está rodando... 4 trimestres de simulação.")
+		s.log(now, "info", "📈 O tempo passa... 4 anos de mercado.")
 		s.setPhase(StSimulation, simSeconds(s.Room.Settings), now)
 	case StSimulation:
 		s.log(now, "info", "🏆 Resultado final!")
@@ -315,12 +312,18 @@ func (s *State) advance(now time.Time, r Rand) {
 	}
 }
 
+// acted diz se o jogador já agiu nesta rodada da negociação.
+func (s *State) acted(p *Player) bool {
+	o := s.offer(s.Room.CurrentIdx, p.ID)
+	return o != nil && (o.Out || o.Round == s.Room.Game.Round)
+}
+
 // allDone diz se todos já fizeram o que a fase espera. Quem está offline não trava a mesa.
 func (s *State) allDone(now time.Time) bool {
 	switch s.Room.Status {
 	case StSpecialty:
 		for _, p := range s.active() {
-			if p.Specialty == "" {
+			if p.Specialty == "" || p.Style == "" {
 				return false
 			}
 		}
@@ -332,9 +335,19 @@ func (s *State) allDone(now time.Time) bool {
 			}
 		}
 		return true
+	case StQuestions:
+		if s.current().Hidden.Closed {
+			return true
+		}
+		for _, p := range s.active() {
+			if Online(p, now) && !contains(s.Room.Game.Passed, p.ID) {
+				return false
+			}
+		}
+		return true
 	case StAuction:
 		for _, p := range s.active() {
-			if Online(p, now) && s.offer(s.Room.CurrentIdx, p.ID) == nil {
+			if Online(p, now) && !s.acted(p) {
 				return false
 			}
 		}
@@ -369,23 +382,36 @@ func MaybeAdvance(s *State, now time.Time, r Rand) bool {
 // Ações dos jogadores durante a partida
 // ---------------------------------------------------------------------
 
-func ChooseSpecialty(s *State, me *Player, specialty string, now time.Time) error {
+// Choose define a especialidade e o estilo do Shark. Cada um pode vir em uma chamada.
+func Choose(s *State, me *Player, specialty, style string, now time.Time) error {
 	if s.Room.Status != StSpecialty {
-		return fail("wrong_phase", "Não é hora de escolher especialidade.")
+		return fail("wrong_phase", "Não é hora de montar seu Shark.")
 	}
-	if !validSegment(specialty) {
-		return fail("invalid_input", "Especialidade inválida.")
-	}
-	if me.Specialty != "" {
-		return fail("wrong_phase", "Você já escolheu sua especialidade.")
-	}
-	for _, p := range s.Players {
-		if p.ID != me.ID && p.Specialty == specialty {
-			return fail("specialty_taken", "Outro Shark já escolheu essa especialidade.")
+	if specialty != "" {
+		if !validSegment(specialty) {
+			return fail("invalid_input", "Especialidade inválida.")
 		}
+		if me.Specialty != "" {
+			return fail("wrong_phase", "Você já escolheu sua especialidade.")
+		}
+		for _, p := range s.Players {
+			if p.ID != me.ID && p.Specialty == specialty {
+				return fail("specialty_taken", "Outro Shark já escolheu essa especialidade.")
+			}
+		}
+		me.Specialty = specialty
+		s.log(now, "info", "🎯 %s é especialista em %s.", me.Nickname, SegLabel(specialty))
 	}
-	me.Specialty = specialty
-	s.log(now, "info", "🎯 %s é especialista em %s.", me.Nickname, SegLabel(specialty))
+	if style != "" {
+		if !validStyle(style) {
+			return fail("invalid_input", "Estilo inválido.")
+		}
+		if me.Style != "" {
+			return fail("wrong_phase", "Você já escolheu seu estilo.")
+		}
+		me.Style = style
+		s.log(now, "info", "🦈 %s joga como %s.", me.Nickname, StyleLabel(style))
+	}
 	return nil
 }
 
@@ -398,108 +424,102 @@ func Ack(s *State, me *Player, seq int) error {
 	return nil
 }
 
-func AskQuestion(s *State, me *Player, key string, now time.Time, r Rand) error {
-	if s.Room.Status != StQuestions {
-		return fail("wrong_phase", "Não é hora de perguntas.")
+func checkTerms(me *Player, amount int64, percent float64) (float64, error) {
+	if amount > me.Cash {
+		return 0, fail("insufficient_cash", "Saldo insuficiente: você tem %s.", Brl(me.Cash))
 	}
-	if s.turnPlayer() != me.ID {
-		return fail("not_your_turn", "Não é a sua vez de perguntar.")
+	if amount < 1000 {
+		return 0, fail("invalid_input", "A oferta mínima é R$ 1.000.")
 	}
-	q := s.question(s.Room.CurrentIdx, me.ID)
-	if q == nil {
-		return fail("invalid_input", "Pergunta inválida.")
+	if math.IsNaN(percent) || percent < 1 || percent > 80 {
+		return 0, fail("invalid_input", "A participação deve ficar entre 1%% e 80%%.")
 	}
-	if q.Chosen != "" {
-		return fail("wrong_phase", "Você já fez sua pergunta para esta empresa.")
-	}
-	ok := false
-	for _, o := range q.Options {
-		if o == key {
-			ok = true
-		}
-	}
-	if !ok {
-		return fail("invalid_input", "Pergunta inválida.")
-	}
-	s.answer(q, me, key, now, r)
-	return nil
+	return roundTo(percent, 1), nil
 }
 
-// answer registra a pergunta e a resposta e passa a vez.
-func (s *State) answer(q *Question, who *Player, key string, now time.Time, r Rand) {
+// PlaceOffer é a jogada de uma rodada: "offer", "wait" (só na abertura, uma vez) ou "out".
+// Na fase exclusiva, só o Shark escolhido pode ofertar, e o fundador responde na hora.
+func PlaceOffer(s *State, me *Player, action string, amount int64, percent float64, now time.Time) error {
 	c := s.current()
-	q.Chosen = key
-	q.Answer = questionAnswer(c, key, r)
-	t := now
-	q.AskedAt = &t
-	s.log(now, "question", "❓ %s: \"%s\"", who.Nickname, QuestionText(key))
-	s.log(now, "answer", "💬 %s: \"%s\"", c.Pub.Founder, q.Answer)
-	s.Room.QuestionTurn++
-	s.openQuestionTurn(now, r)
-}
-
-// PlaceOffer registra a oferta. amount = 0 significa "estou fora".
-func PlaceOffer(s *State, me *Player, amount int64, percent float64, now time.Time) error {
+	g := &s.Room.Game
+	if s.Room.Status == StExclusive {
+		if g.ExclusiveID != me.ID {
+			return fail("not_your_turn", "A oferta exclusiva é de outro Shark.")
+		}
+		if action != "offer" {
+			s.log(now, "info", "%s abriu mão da oferta exclusiva.", me.Nickname)
+			s.openAuction(now)
+			return nil
+		}
+		percent, err := checkTerms(me, amount, percent)
+		if err != nil {
+			return err
+		}
+		s.exclusiveOffer(c, me, amount, percent, now)
+		return nil
+	}
 	if s.Room.Status != StAuction {
-		return fail("wrong_phase", "O leilão não está aberto.")
+		return fail("wrong_phase", "A negociação não está aberta.")
 	}
-	if amount < 0 {
-		return fail("invalid_input", "Valor inválido.")
+	o := s.offer(c.Idx, me.ID)
+	if o != nil && o.Out {
+		return fail("already_out", "Você já saiu desta negociação.")
 	}
-	if amount > 0 {
-		if amount > me.Cash {
-			return fail("insufficient_cash", "Saldo insuficiente: você tem %s.", Brl(me.Cash))
-		}
-		if amount < 1000 {
-			return fail("invalid_input", "A oferta mínima é R$ 1.000.")
-		}
-		if math.IsNaN(percent) || percent < 1 || percent > 80 {
-			return fail("invalid_input", "A participação deve ficar entre 1%% e 80%%.")
-		}
-		percent = roundTo(percent, 1)
-	} else {
-		percent = 0
+	if o == nil {
+		o = &Offer{CompanyIdx: c.Idx, PlayerID: me.ID}
+		s.Offers = append(s.Offers, o)
 	}
-	s.putOffer(me, amount, percent, now)
+	switch action {
+	case "offer":
+		p, err := checkTerms(me, amount, percent)
+		if err != nil {
+			return err
+		}
+		o.Amount, o.Percent = amount, p
+		s.log(now, "offer", "✉️ %s fez uma oferta.", me.Nickname)
+	case "wait":
+		if g.Round != 1 || o.Waited {
+			return fail("wrong_phase", "Só dá para esperar na rodada de abertura.")
+		}
+		o.Waited = true
+		s.log(now, "pass", "⏳ %s prefere esperar para ver.", me.Nickname)
+	case "keep":
+		if o.Amount <= 0 {
+			return fail("invalid_input", "Você ainda não tem oferta para manter.")
+		}
+		s.log(now, "offer", "✋ %s manteve a oferta.", me.Nickname)
+	case "out":
+		o.Out = true
+		s.log(now, "pass", "🙅 %s está fora.", me.Nickname)
+	default:
+		return fail("invalid_input", "Jogada inválida.")
+	}
+	o.Round, o.UpdatedAt = g.Round, now
 	return nil
 }
 
-func (s *State) putOffer(p *Player, amount int64, percent float64, now time.Time) {
-	if o := s.offer(s.Room.CurrentIdx, p.ID); o != nil {
-		o.Amount, o.Percent, o.UpdatedAt = amount, percent, now
-	} else {
-		s.Offers = append(s.Offers, &Offer{CompanyIdx: s.Room.CurrentIdx, PlayerID: p.ID, Amount: amount, Percent: percent, UpdatedAt: now})
+func (s *State) exclusiveOffer(c *Company, p *Player, amount int64, percent float64, now time.Time) {
+	s.Offers = append(s.Offers, &Offer{CompanyIdx: c.Idx, PlayerID: p.ID, Amount: amount, Percent: percent, UpdatedAt: now})
+	if s.score(c, p, amount, percent) >= 1.0 && !contains(c.Hidden.Offended, p.ID) &&
+		(c.Pub.MinValuation == 0 || preMoney(amount, percent) >= float64(c.Pub.MinValuation)) {
+		s.closeDeal(p, amount, percent, c.Pub.Founder+" aceitou a oferta exclusiva de "+p.Nickname+".", now)
+		return
 	}
-	switch {
-	case amount == 0:
-		s.log(now, "pass", "🙅 %s está fora.", p.Nickname)
-	case s.Room.Settings.SecretBids:
-		s.log(now, "offer", "✉️ %s enviou uma proposta secreta.", p.Nickname)
-	default:
-		s.log(now, "offer", "💵 %s oferece %s por %s%%.", p.Nickname, Brl(amount), pct(percent))
-	}
+	s.log(now, "info", "🤔 %s ouviu a oferta exclusiva de %s, mas quer ver o que os outros oferecem.", c.Pub.Founder, p.Nickname)
+	s.openAuction(now)
 }
 
 func RespondCounter(s *State, me *Player, accept bool, now time.Time) error {
-	if s.Room.Status != StCounter || s.Room.Counter == nil {
+	g := &s.Room.Game
+	if s.Room.Status != StCounter || g.Counter == nil {
 		return fail("wrong_phase", "Não há contraproposta aberta.")
 	}
-	if s.Room.Counter.PlayerID != me.ID {
+	if g.Counter.PlayerID != me.ID {
 		return fail("not_your_turn", "A contraproposta não é para você.")
 	}
-	if accept && me.Cash < s.Room.Counter.Amount {
+	if accept && me.Cash < g.Counter.Amount {
 		return fail("insufficient_cash", "Saldo insuficiente para aceitar.")
 	}
 	s.respondCounter(me, accept, now)
 	return nil
-}
-
-func (s *State) respondCounter(p *Player, accept bool, now time.Time) {
-	ct := s.Room.Counter
-	ok := accept && s.closeDeal(p, ct.Amount, ct.Percent, p.Nickname+" aceitou a contraproposta.", now)
-	if !ok {
-		s.log(now, "nodeal", "❌ %s recusou a contraproposta.", p.Nickname)
-		s.noDeal(p.Nickname+" recusou a contraproposta.", now)
-	}
-	s.setPhase(StVerdict, 10, now)
 }

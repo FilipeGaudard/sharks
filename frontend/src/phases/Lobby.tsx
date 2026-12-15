@@ -3,7 +3,7 @@ import type { PhaseProps } from '../screens/Game'
 import { Badge, Panel, SharkAvatar } from '../components/pixel'
 import { RoomSettingsForm, type RoomForm } from '../components/RoomSettingsForm'
 import { inviteLink } from '../lib/session'
-import { brlShort } from '../lib/format'
+import { BOT_LEVELS, brlShort } from '../lib/format'
 import { play } from '../lib/sound'
 
 export function Lobby({ s, act, busy, isLeader }: PhaseProps) {
@@ -36,7 +36,7 @@ export function Lobby({ s, act, busy, isLeader }: PhaseProps) {
               <SharkAvatar skin={p.avatar} size={80} className={p.is_ready ? 'anim-bob' : 'opacity-80'} />
               <div className="font-pixel text-[9px] mt-2 truncate w-full">{p.is_bot && '🤖 '}{p.nickname}</div>
               <div className="mt-1">
-                {p.is_bot ? <Badge color="bg-sea text-ink">Bot {p.bot_style}</Badge>
+                {p.is_bot ? <Badge color="bg-sea text-ink">{BOT_LEVELS[p.bot_level || 'medio'].icon} {BOT_LEVELS[p.bot_level || 'medio'].label}</Badge>
                   : p.is_ready ? <Badge color="bg-money text-ink">Pronto</Badge> : <Badge>Aguardando</Badge>}
               </div>
               {!p.online && <div className="text-danger text-base">offline</div>}
@@ -53,8 +53,15 @@ export function Lobby({ s, act, busy, isLeader }: PhaseProps) {
               <span className="text-4xl opacity-40">?</span>
               <span className="text-muted text-lg">Vaga livre</span>
               {isLeader && (
-                <button className="btn btn-sm btn-blue mt-2 !text-[8px]" disabled={busy}
-                  onClick={() => { play('click'); void act('add_bot') }}>＋ Bot</button>
+                <div className="mt-2">
+                  <div className="label !mb-1">＋ Bot</div>
+                  <div className="flex gap-1">
+                    {Object.entries(BOT_LEVELS).map(([k, v]) => (
+                      <button key={k} className="btn btn-sm btn-blue !text-[10px] !px-2" disabled={busy} title={`Bot ${v.label}`}
+                        onClick={() => { play('click'); void act('add_bot', { p_level: k }) }}>{v.icon}</button>
+                    ))}
+                  </div>
+                </div>
               )}
             </div>
           ))}
@@ -111,8 +118,8 @@ export function Lobby({ s, act, busy, isLeader }: PhaseProps) {
               <ul className="text-xl space-y-1">
                 <li>💵 Capital: <b className="text-money">{brlShort(st.capital)}</b> por Shark</li>
                 <li>🏢 Empresas: <b>{st.companies}</b></li>
-                <li>🎤 Pitch: {st.pitch_time}s · ❓ Pergunta: {st.question_time}s</li>
-                <li>💰 Leilão: {st.auction_time}s · {st.secret_bids ? '✉️ Propostas secretas' : '📢 Propostas abertas'}</li>
+                <li>🎤 Pitch: {st.pitch_time}s · ❓ Perguntas: {st.question_time}s</li>
+                <li>💰 Negociação: {st.auction_time}s na 1ª rodada</li>
                 <li>📈 Simulação: {st.sim_speed}</li>
                 <li>👥 Até {r.max_players} jogadores</li>
               </ul>

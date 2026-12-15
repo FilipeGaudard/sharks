@@ -2,16 +2,18 @@ import type { PhaseProps } from '../screens/Game'
 import type { Company } from '../lib/types'
 import { FounderSprite, Panel, Typewriter } from '../components/pixel'
 import { CompanyCard } from '../components/CompanyCard'
-import { brl, num } from '../lib/format'
+import { brl, pct } from '../lib/format'
 
 const OPENERS = ['Olá, Sharks!', 'Boa noite, Sharks!', 'Sharks, preparem os talões de cheque!', 'E aí, Sharks, tudo certo?', 'Sharks, eu trouxe o futuro!']
 const CLOSERS = ['Quem vai entrar nessa comigo?', 'Quem topa mergulhar nesse negócio?', 'Essa é a chance de vocês!', 'Vamos fazer história juntos?']
 
 export function pitchText(c: Company) {
   const h = c.logo_seed
-  return `${OPENERS[h % OPENERS.length]} Meu nome é ${c.founder} e esta é a ${c.name}: ${c.product}. ` +
-    `Já temos ${num(c.customers)} clientes, faturamos ${brl(c.revenue)} por mês e crescemos ${c.growth}% ao mês. ` +
-    `Estou pedindo ${brl(c.ask_amount)} por ${c.ask_percent}% da empresa. ${CLOSERS[h % CLOSERS.length]}`
+  const sales = c.stage === 'ideia'
+    ? 'Ainda estamos começando a vender, mas o mercado é enorme.'
+    : `Vendemos ${brl(c.revenue)} no último ano${c.growth > 0 ? `, crescendo ${c.growth}%` : ''}.`
+  return `${OPENERS[h % OPENERS.length]} Meu nome é ${c.founder} e esta é a ${c.name}: ${c.product}. ${sales} ` +
+    `Estou pedindo ${brl(c.ask_amount)} por ${pct(c.ask_percent)}% da empresa. ${CLOSERS[h % CLOSERS.length]}`
 }
 
 export function Stage({ c, children }: { c: Company; children: React.ReactNode }) {

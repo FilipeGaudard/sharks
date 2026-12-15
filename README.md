@@ -6,7 +6,7 @@ Pixel art 16-bit, em português, jogável direto no navegador, sem cadastro.
 > **Este é um fork de [eunathhan/sharks](https://github.com/eunathhan/sharks) com a arquitetura trocada.**
 > O original roda as regras em SQL, no navegador do criador da sala (P2P) ou no Supabase.
 > Aqui há um servidor em Go, um frontend em React e um banco PostgreSQL.
-> As regras do jogo são as mesmas da v0.3.
+> As regras também mudaram: este fork joga o núcleo da **v2** (ficha financeira, score do empreendedor, perguntas que mudam o fluxo e negociação em rodadas).
 
 ## Arquitetura
 
@@ -117,8 +117,10 @@ cd backend && TEST_DATABASE_URL='postgres://sharks:sharks@localhost:5432/sharks?
 
 O que é verificado:
 
-- **Regras:** 40 partidas completas com um humano e três bots. Em todas, o saldo nunca fica negativo, o caixa de cada jogador fecha com o que ele investiu, as especialidades não se repetem e cada Shark faz no máximo uma pergunta por empresa.
-- **Segredos:** em toda fase de uma partida, o estado enviado a cada jogador não contém atributos escondidos, propostas secretas alheias, simulação antes da hora nem empresas futuras. O código dos bots e da projeção não pode citar os dados escondidos.
+- **Regras:** 200 partidas completas com um humano e três bots (um de cada nível). Em todas, o caixa de cada jogador fecha com o que ele investiu, o patrimônio final bate com as parcelas, quem não investe termina exatamente na linha do dinheiro parado, e os limites de perguntas, reviravoltas e rodadas são respeitados. O teste imprime um relatório de balanceamento.
+- **Score:** o exemplo do `GAMEPLAY-V2.md` vira teste, com os mesmos números de entrada e de saída, além dos limites de cada fator.
+- **Reviravoltas:** cada uma muda o que deveria mudar (rodadas, piso, quem pode ofertar, fim das perguntas, ficha corrigida).
+- **Segredos:** em toda fase, o estado enviado a cada jogador não contém dados escondidos da empresa, a fila de contrapropostas nem ofertas da rodada em andamento. O código dos bots e da projeção não pode citar os dados escondidos.
 - **Lobby:** apelido repetido, sala cheia, mínimo de 4, permissões do líder, expulsão, limites das configurações e sala encerrada quando só sobram bots.
 - **API e banco:** sala privada fora da lista, reconexão com o mesmo jogador, token falso ou de outra sala, e uma partida inteira por HTTP com o WebSocket entregando todas as fases.
 
@@ -136,14 +138,15 @@ Base `/api`. Ações de jogo exigem `Authorization: Bearer <token>` e devolvem o
 | `POST /rooms/{id}/ready` | Jogador, no lobby | `ready` |
 | `PATCH /rooms/{id}` | Líder, no lobby | `name, is_public, max_players, settings` |
 | `POST /rooms/{id}/kick` | Líder, no lobby | `player_id` |
-| `POST /rooms/{id}/bots` | Líder, no lobby | — |
+| `POST /rooms/{id}/bots` | Líder, no lobby | `level` (`facil`, `medio` ou `dificil`) |
 | `DELETE /rooms/{id}/bots/{playerId}` | Líder, no lobby | — |
 | `POST /rooms/{id}/start` | Líder, com 4 ou mais jogadores | — |
-| `POST /rooms/{id}/specialty` | Jogador | `specialty` |
+| `POST /rooms/{id}/specialty` | Jogador | `specialty` e/ou `style` (`mentor`, `duro`, `pratico`, `silencioso`) |
 | `POST /rooms/{id}/ack` | Jogador | `seq` |
-| `POST /rooms/{id}/question` | Jogador da vez | `key` |
-| `POST /rooms/{id}/offer` | Jogador, no leilão | `amount, percent` (`amount: 0` = estou fora) |
-| `POST /rooms/{id}/counter` | Quem recebeu a contraproposta | `accept` |
+| `POST /rooms/{id}/question` | Jogador, na fase de perguntas | `theme, tone` |
+| `POST /rooms/{id}/questions/done` | Jogador | — (encerra as próprias perguntas) |
+| `POST /rooms/{id}/offer` | Jogador, na negociação ou na oferta exclusiva | `action` (`offer`, `keep`, `wait`, `out`), `amount, percent` |
+| `POST /rooms/{id}/counter` | Quem recebeu a contraproposta final | `accept` |
 | `POST /rooms/{id}/play-again` | Líder, no resultado | — |
 | `POST /rooms/{id}/leave` | Jogador | — |
 | `POST /rooms/{id}/close` | Líder | — |
@@ -153,29 +156,40 @@ Erros vêm como `{"error":{"code":"not_leader","message":"Só o líder pode inic
 
 ## Como se joga
 
-1. **Sala:** pública ou privada, de 4 ou 5 jogadores, com capital, número de empresas, tempos e velocidade configuráveis. Gera código e link de convite.
-2. **Lobby:** o líder (👑) inicia com pelo menos 4 jogadores, expulsa, encerra, altera as regras e pode completar a mesa com 🤖 bots.
-3. **Especialidades:** cada Shark escolhe um segmento. Nas empresas dele, sua oferta vale 15% a mais para o empreendedor e a empresa rende mais na simulação.
-4. **Pitches, perguntas e leilão**, empresa por empresa. As perguntas revelam dados escondidos. O empreendedor aceita, recusa ou faz contraproposta.
-5. **Carteiras**, depois uma **simulação** de 4 trimestres com eventos, e o **ranking final**.
+1. **Sala e lobby:** de 4 a 5 jogadores, de 6 a 12 empresas. O líder completa a mesa com 🤖 bots de três níveis (fácil, médio e difícil).
+2. **Monte seu Shark:** uma especialidade (segmento) e um estilo (Mentor, Negociador duro, Mão na massa ou Investidor silencioso). Os dois mudam que fundadores gostam de você.
+3. **Pitch:** cada empresa traz uma ficha com cinco medidores (vendas, ritmo, sobra, dívida e fôlego), o pedido e um selo de preço que compara o múltiplo pedido com o do setor.
+4. **Perguntas:** você tem fichas para a partida inteira. Escolha o tema e o tom. A resposta traz números, mostra pelo jeito se o fundador simpatiza com você e pode causar uma reviravolta: desmascarar número inflado, tirar ou dar rodadas, ofender o fundador ou ganhar o direito de ofertar primeiro.
+5. **Negociação:** de 1 a 3 rodadas, com ofertas simultâneas reveladas no fim de cada uma. O fundador dá uma nota a cada oferta: valor × afinidade pessoal × afinidade de nicho × humor do dia. Nem sempre vence o maior valor.
+6. **4 anos de mercado:** as empresas crescem, pagam dividendos, são compradas ou quebram quando o caixa acaba. O dinheiro que você não investiu rende 6% ao ano.
+7. **Ranking:** dinheiro de verdade mais 75% do que ainda é papel. A referência é quanto renderia deixar tudo parado.
 
-Regras e fórmulas completas: [docs/GAMEPLAY.md](docs/GAMEPLAY.md).
+Regras e fórmulas completas: [docs/GAMEPLAY-V2.md](docs/GAMEPLAY-V2.md).
 
 ## Documentação
 
 | Arquivo | Conteúdo |
 |---|---|
-| [docs/GAMEPLAY.md](docs/GAMEPLAY.md) | Regras em vigor (v0.3), com todas as fórmulas |
-| [docs/GAMEPLAY-V2.md](docs/GAMEPLAY-V2.md) | Proposta de novas regras: finanças realistas e negociação em rodadas. **Não implementada** |
+| [docs/GAMEPLAY-V2.md](docs/GAMEPLAY-V2.md) | Regras da v2, com as fórmulas e uma tabela do que já está implementado |
+| [docs/GAMEPLAY.md](docs/GAMEPLAY.md) | Regras do jogo original (v0.3), para referência |
 | [docs/ARQUITETURA.md](docs/ARQUITETURA.md) | Desenho completo da arquitetura, já pensando nas regras da v2 |
 | [docs/00-DOCUMENTACAO-ATUAL.md](docs/00-DOCUMENTACAO-ATUAL.md) | Avaliação da documentação do projeto original |
 
-O `ARQUITETURA.md` descreve o destino (esquema e API para as regras da v2). O código deste fork implementa a mesma arquitetura com as regras da v0.3, então o esquema do banco é mais simples que o do documento.
+O `ARQUITETURA.md` descreve o destino completo da v2. O código implementa o núcleo dela com um esquema de banco mais simples que o do documento (ficha, perguntas e ofertas ficam em JSONB).
 
 ## O que falta
 
-- **Teste com vários humanos.** No navegador foi conferida uma partida de um jogador contra três bots. Falta jogar com duas ou mais pessoas, em abas e em máquinas diferentes.
-- **Deploy.** Não há ambiente publicado. A imagem Docker foi construída e testada localmente.
-- **Limite de requisições** por IP e por sessão.
-- **Mais de uma instância do servidor.** O hub WebSocket vive na memória de um processo. Para escalar na horizontal, falta avisar as outras instâncias (por exemplo com `LISTEN/NOTIFY`).
-- **Regras da v2**, descritas em `docs/GAMEPLAY-V2.md`.
+Da v2, ainda não foram implementados:
+
+- **Royalty, empréstimo e acordo misto.** Hoje só existe compra de participação.
+- **Oferta em dupla e oferta relâmpago.**
+- **Due diligence** depois do palco.
+- **Temporadas** (o tempo passando entre blocos de pitches), **ações de sócio** e **rodada de socorro**. Os 4 anos são simulados de uma vez, no fim.
+- **Cenário econômico** e **momentos de programa**.
+- A reviravolta **"abriu o jogo"**, que depende de royalty e empréstimo.
+
+Fora das regras:
+
+- **Teste com vários humanos.** No navegador foi conferida uma partida de um jogador contra três bots. Falta jogar com duas ou mais pessoas.
+- **Balanceamento fino.** Os números são calibragem inicial. No relatório dos testes os bots terminam perto da linha do dinheiro parado (difícil um pouco acima, fácil um pouco abaixo); só partidas com gente de verdade dirão se está divertido.
+- **Deploy**, **limite de requisições** e **mais de uma instância do servidor** (o hub WebSocket vive na memória de um processo).
