@@ -172,7 +172,7 @@ func minI(a, b int64) int64 {
 }
 
 func TestFullGames(t *testing.T) {
-	const games = 200
+	const games = 1000
 	var sold, total, bankrupt, acquired, twists int
 	ratio := map[string]float64{}
 	deals := map[string]int{}
@@ -278,6 +278,11 @@ func TestFullGames(t *testing.T) {
 	if sold == 0 {
 		t.Fatal("nenhuma empresa foi vendida")
 	}
+	// o nível do bot precisa aparecer no resultado: difícil > médio > fácil
+	if !(ratio["bot dificil"] > ratio["bot medio"] && ratio["bot medio"] > ratio["bot facil"]) {
+		t.Errorf("os níveis de bot não se distinguem: fácil %.3f, médio %.3f, difícil %.3f",
+			ratio["bot facil"]/games, ratio["bot medio"]/games, ratio["bot dificil"]/games)
+	}
 	t.Logf("empresas: %d | vendidas: %d (%.0f%%) | das vendidas, faliram %.0f%% e foram adquiridas %.0f%% | reviravoltas por empresa: %.2f",
 		total, sold, 100*float64(sold)/float64(total), 100*float64(bankrupt)/float64(sold), 100*float64(acquired)/float64(sold), float64(twists)/float64(total))
 	for _, k := range []string{"bot facil", "bot medio", "bot dificil", "humano ao acaso"} {
@@ -288,7 +293,7 @@ func TestFullGames(t *testing.T) {
 // Nenhum estado enviado ao navegador pode conter dados escondidos nem ofertas não reveladas.
 func TestViewHidesSecrets(t *testing.T) {
 	hidden := []string{`"profile"`, `"mgmt"`, `"moat"`, `"loyalty"`, `"quality"`, `"fair_pre"`, `"floor_pre"`, `"inflation"`,
-		`"outside_min"`, `"weak"`, `"strong"`, `"mood"`, `"affinity"`, `"offended"`, `"real"`, `"queue"`, `"level"`, `"shown_`, "TokenHash"}
+		`"outside_min"`, `"weak"`, `"strong"`, `"mood"`, `"affinity"`, `"offended"`, `"real"`, `"queue"`, `"level"`, `"signal"`, `"shown_`, "TokenHash"}
 	for seed := int64(3); seed <= 8; seed++ {
 		play(t, seed, DefaultSettings(), func(s *State, me *Player, now time.Time) {
 			for _, p := range s.Players {

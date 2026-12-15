@@ -55,18 +55,46 @@ type botView struct {
 	affinity float64 // palpite da própria afinidade (pessoal × nicho)
 }
 
+// botSeed é um número fixo entre 0 e 1 para cada par de bot e empresa.
+func botSeed(b *Player, pub CompanyPub) float64 {
+	return float64((len(b.ID)*31+int(b.ID[0])*17+int(b.ID[len(b.ID)-1])*7+pub.LogoSeed)%1000) / 1000
+}
+
 func (s *State) botRead(c *Company, b *Player) botView {
 	pub := c.Pub
 	// o erro de avaliação é fixo por bot e por empresa, para ele não mudar de ideia a cada rodada
-	seed := float64((len(b.ID)*31+int(b.ID[0])*17+int(b.ID[len(b.ID)-1])*7+pub.LogoSeed)%1000) / 1000
+	seed := botSeed(b, pub)
 	noise := 1 + (seed*2-1)*botNoise(b.BotLevel)
 	v := botView{est: botEstimate(pub) * noise}
+	ask := float64(pub.PreMoney)
+	switch b.BotLevel {
+	case "facil":
+		// o fácil acredita no fundador: mistura a própria conta com o valor pedido
+		v.est = 0.7*v.est + 0.3*ask
+	default:
+		// quem ouve as respostas corrige a conta: gestão, proteção e clientes mudam o valor da empresa.
+		// As respostas são públicas, então valem as perguntas de todos os Sharks.
+		weight := map[string]float64{"medio": 0.03, "dificil": 0.06}[b.BotLevel]
+		for _, q := range s.Questions {
+			if q.CompanyIdx == c.Idx {
+				v.est *= 1 + weight*float64(q.Signal)
+			}
+		}
+		// o difícil desconfia de sinais de perigo que a ficha mostra
+		if b.BotLevel == "dificil" {
+			if pub.Runway >= 0 && pub.Runway < 6 {
+				v.est *= 0.90 // caixa no fim: risco de quebrar
+			}
+			if pub.Stage == "ideia" {
+				v.est *= 0.90 // aposta sem vendas
+			}
+		}
+	}
 	// o difícil exige margem de segurança; o fácil se empolga e paga a mais
-	v.maxPre = v.est / botMargin(b.BotStyle) * map[string]float64{"facil": 1.05, "medio": 0.96, "dificil": 0.88}[b.BotLevel]
+	v.maxPre = v.est / botMargin(b.BotStyle) * map[string]float64{"facil": 1.05, "medio": 0.96, "dificil": 0.92}[b.BotLevel]
 	if b.Specialty == pub.Segment {
 		v.maxPre *= 1.08 // confia mais no que conhece
 	}
-	ask := float64(pub.PreMoney)
 	v.floor = clamp(v.est*0.95, ask*0.45, ask)
 	if pub.MinValuation > 0 {
 		v.floor = math.Max(v.floor, float64(pub.MinValuation))
@@ -99,7 +127,7 @@ func (s *State) botBudget(c *Company, b *Player) float64 {
 	}
 	switch b.BotLevel {
 	case "facil":
-		return cash // gasta nas primeiras
+		return cash * 0.7 // não planeja: põe quase tudo no que aparecer primeiro
 	case "dificil":
 		share := 1.6 / float64(left)
 		if mine {
@@ -116,6 +144,10 @@ func (s *State) botBudget(c *Company, b *Player) float64 {
 // botTerms escolhe a oferta: o dinheiro pedido (ou o que o orçamento der) e a
 // participação que o bot acha suficiente para fechar, sem passar do seu limite.
 func (s *State) botTerms(c *Company, b *Player, need float64) (amount int64, percent float64, ok bool) {
+	// o fácil age por impulso: uma em cada três empresas simplesmente não chama a atenção dele
+	if b.BotLevel == "facil" && math.Mod(botSeed(b, c.Pub)*7, 1) < 0.35 {
+		return 0, 0, false
+	}
 	v := s.botRead(c, b)
 	ask := float64(c.Pub.AskAmount)
 	amount = int64(math.Floor(math.Min(ask, s.botBudget(c, b))/1000) * 1000)
@@ -146,7 +178,8 @@ func (s *State) botTerms(c *Company, b *Player, need float64) (amount int64, per
 		want = math.Max(lo, minPct)
 	}
 	if b.BotLevel == "facil" {
-		want = math.Max(want, minPct*1.12) // o fácil pede fatia demais
+		// o fácil não negocia: oferece a fatia que o fundador pediu, se ainda achar que vale
+		want = math.Max(minPct, math.Min(want, c.Pub.AskPercent*1.1))
 	}
 	return amount, roundTo(clamp(want, 1, 80), 1), true
 }
@@ -187,7 +220,8 @@ func (s *State) botQuestion(c *Company, b *Player, r Rand) (theme, tone string) 
 		if pub.PriceTag == "salgado" || pub.PriceTag == "delirante" {
 			order = append(order, "preco")
 		}
-		order = append(order, "clientes", "protecao", "vendas", "time", "socios", "custos", "uso")
+		// depois, os temas que dizem se a empresa é boa de verdade
+		order = append(order, "clientes", "protecao", "time", "vendas", "socios", "custos", "uso")
 	}
 	tone = styleTone(b.Style)
 	for _, t := range order {

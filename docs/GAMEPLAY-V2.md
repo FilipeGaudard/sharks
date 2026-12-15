@@ -653,6 +653,27 @@ O líder escolhe o nível de cada bot ao adicioná-lo.
 | Oferta relâmpago | Nunca | Raramente | Quando a empresa parece barata antes das perguntas |
 | Sai da negociação | Na primeira recusa | Na segunda | Só quando o preço passa do valor |
 
+### O que cada nível faz no código
+
+| | 🐟 Fácil | 🦈 Médio | 🐋 Difícil |
+|---|---|---|---|
+| Quanto acha que a empresa vale | Mistura a própria conta (70%) com o valor que o fundador pediu (30%) | A própria conta, corrigida de leve pelas respostas | A própria conta, corrigida pelas respostas |
+| Usa as respostas sobre clientes, proteção e time | Não | Sim, com peso de 3% por resposta | Sim, com peso de 6% por resposta, de qualquer Shark |
+| Sinais de perigo na ficha | Ignora | Ignora | Desconta 10% se o caixa dura menos de 6 meses e 10% se a empresa é só uma ideia |
+| Margem de segurança | Paga até 5% acima do que acha que vale | Exige 4% de desconto | Exige 8% de desconto |
+| Como oferta | A fatia que o fundador pediu, sem negociar | A fatia que acha suficiente para fechar | A fatia que acha suficiente, com folga para o humor do dia |
+| Interesse | Ignora uma em cada três empresas, por impulso | Todas | Todas |
+
+Resultado em 1.000 partidas simuladas, com um bot de cada nível e um jogador ao acaso na mesa:
+
+| | Patrimônio final sobre o dinheiro parado | Ganhou do dinheiro parado |
+|---|---|---|
+| Bot fácil | 0,94 | em 32% das partidas |
+| Bot médio | 1,01 | em 44% |
+| Bot difícil | 1,03 | em 49% |
+
+Um teste automático falha se essa ordem deixar de valer.
+
 ### Temperamento
 
 Além do nível, cada bot tem um temperamento sorteado, que define o gosto e não a competência.

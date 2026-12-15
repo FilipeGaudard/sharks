@@ -275,6 +275,23 @@ func answerText(c *Company, f Fin, theme, tone string, r Rand) string {
 	return a
 }
 
+// answerSignal diz se a resposta de um tema traz boa ou má notícia sobre a empresa.
+// Só os temas que falam de qualidade (clientes, proteção e time) têm sinal.
+func answerSignal(c *Company, theme string) int {
+	v := 0
+	switch theme {
+	case "clientes":
+		v = c.Hidden.Loyalty
+	case "protecao":
+		v = c.Hidden.Moat
+	case "time":
+		v = c.Hidden.Mgmt
+	default:
+		return 0
+	}
+	return 1 - tierOf(v)
+}
+
 // shownFin são os números que o fundador apresenta agora.
 func shownFin(c *Company) Fin {
 	if c.Pub.Unmasked {
@@ -363,7 +380,7 @@ func (s *State) ask(c *Company, who *Player, theme, tone string, now time.Time, 
 	answer := fmt.Sprintf(lines[rint(r, 0, len(lines)-1)]+"%s", answerArgs(level, who.Nickname, answerText(c, shownFin(c), theme, tone, r))...)
 
 	q := &Question{CompanyIdx: c.Idx, PlayerID: who.ID, Seq: len(s.Questions), Theme: theme, Tone: tone,
-		Answer: strings.TrimSpace(answer), Level: level, Twist: twist, AskedAt: now}
+		Answer: strings.TrimSpace(answer), Level: level, Signal: answerSignal(c, theme), Twist: twist, AskedAt: now}
 	s.Questions = append(s.Questions, q)
 	s.log(now, "question", "❓ %s: \"%s\"", who.Nickname, themeQuestion(theme, tone))
 	s.log(now, "answer", "💬 %s: \"%s\"", c.Pub.Founder, q.Answer)

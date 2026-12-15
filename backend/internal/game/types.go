@@ -281,15 +281,18 @@ type Company struct {
 }
 
 type Question struct {
-	CompanyIdx int       `json:"company_idx"`
-	PlayerID   string    `json:"player_id"`
-	Seq        int       `json:"seq"`
-	Theme      string    `json:"theme"`
-	Tone       string    `json:"tone"`
-	Answer     string    `json:"answer"`
-	Level      string    `json:"level"` // afinidade na hora: alta | neutra | baixa (escondido)
-	Twist      string    `json:"twist"`
-	AskedAt    time.Time `json:"asked_at"`
+	CompanyIdx int    `json:"company_idx"`
+	PlayerID   string `json:"player_id"`
+	Seq        int    `json:"seq"`
+	Theme      string `json:"theme"`
+	Tone       string `json:"tone"`
+	Answer     string `json:"answer"`
+	Level      string `json:"level"` // afinidade na hora: alta | neutra | baixa (escondido)
+	// Signal resume o que a resposta diz sobre a empresa: +1 boa notícia, -1 má notícia, 0 neutra.
+	// É a mesma informação que um humano tira do texto; existe para os bots não precisarem interpretar frases.
+	Signal  int       `json:"signal"`
+	Twist   string    `json:"twist"`
+	AskedAt time.Time `json:"asked_at"`
 }
 
 type Offer struct {

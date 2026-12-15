@@ -80,3 +80,10 @@ No branch `arquitetura-go`. As regras da v0.3 foram substituídas.
 - A lista de riscos da v0.3, que não era mais usada, foi removida.
 
 **Correção do balanceamento.** Os números do registro anterior (fácil 1,00; médio 1,02; difícil 1,03) vinham de 200 partidas e eram ruído. Em 3.000 partidas: fácil 1,02; médio 1,02; difícil 1,03; jogador ao acaso 0,91. Os níveis de bot ainda não se distinguem pelo resultado.
+
+## 2026-12-15 — fork: níveis de bot que pesam no resultado
+
+- Fácil: acredita em parte no valor pedido, oferta a fatia pedida sem negociar e ignora uma em cada três empresas.
+- Médio e difícil: corrigem a avaliação pelas respostas sobre clientes, proteção e time (o difícil com o dobro do peso).
+- Difícil: desconta empresas com caixa no fim ou sem vendas e exige mais margem de segurança.
+- 1.000 partidas simuladas: fácil 0,94; médio 1,01; difícil 1,03 sobre o dinheiro parado. Um teste falha se a ordem se inverter.
