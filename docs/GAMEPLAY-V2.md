@@ -87,6 +87,27 @@ Cada empresa tem um demonstrativo de resultado (DRE) dos últimos 12 meses e um 
 
 **Indicadores derivados**, calculados pela interface: margem bruta, margem EBITDA, crescimento da receita, fôlego de caixa em meses (para quem queima caixa) e, quando fizer sentido, custo de aquisição de cliente (CAC) e valor do cliente ao longo do tempo (LTV).
 
+### 3.1.1 Como a ficha aparece na tela
+
+É um jogo, não uma planilha. A tela nunca mostra a DRE crua.
+
+**Ficha resumida (padrão):** cinco medidores e um selo.
+
+| Medidor | O que mostra | Leitura rápida |
+|---|---|---|
+| 💰 Vendas | Receita dos últimos 12 meses | Barra com o porte da empresa |
+| 📈 Ritmo | Crescimento da receita | Seta: caindo, andando, correndo ou voando |
+| 🥧 Sobra | Margem de lucro da operação | Fatia de pizza: de cada R$ 100 vendidos, quanto fica |
+| 🏦 Dívida | Dívida líquida comparada às vendas | Peso: leve, médio ou pesado |
+| ⛽ Fôlego | Meses de caixa | Tanque de combustível; "cheio" se a empresa gera caixa |
+| 🏷️ Selo de preço | Múltiplo pedido comparado à faixa do segmento | "Pechincha", "preço justo", "salgado" ou "delirante" |
+
+O selo de preço compara o pedido com a faixa pública do segmento, não com o valor justo escondido. Um pedido "salgado" pode valer a pena se a empresa for excepcional.
+
+**Ficha completa (um toque):** os mesmos números em formato de **extrato**: "entrou R$ 1,2 mi de vendas → saiu R$ 540 mil de custo → sobrou R$ 660 mil → ...", uma linha por etapa, com barras coloridas. Mesma informação da DRE, lida de cima para baixo como uma conta de padaria.
+
+Medidores que o jogador ainda não revelou por pergunta aparecem com faixa aproximada ("entre 40% e 60%") em vez do número exato.
+
 ### 3.2 Estágios
 
 O estágio muda o que importa na análise. É a principal fonte de variedade entre empresas.
@@ -127,6 +148,33 @@ Cada fundador tem um perfil que o pitch deixa transparecer. O perfil muda a nego
 | Teimoso | Alto | Quase não cede. Pode sair sem acordo |
 | Desesperado | Qualquer | Aceita muito abaixo do pedido. O caixa está acabando |
 | Vendedor | Alto, com números inflados | Bom de palco. A due diligence mostra a verdade |
+
+### 3.5 O Shark
+
+Cada jogador define seu Shark em três eixos. Os três pesam na escolha do empreendedor.
+
+**Especialidade.** Um dos seis segmentos, sem repetição na mesa (como hoje).
+
+**Estilo.** Escolhido no início da partida; pode repetir entre jogadores. O estilo muda como o Shark pergunta e com que tipo de fundador ele se dá bem.
+
+| Estilo | Como é | Poder nas perguntas |
+|---|---|---|
+| 🧭 Mentor | Acolhe e orienta | Pergunta acolhedora: o fundador se abre e revela um dado a mais |
+| 🔪 Negociador duro | Pressiona os números | Pergunta de pressão: pode desmontar número inflado e derrubar o piso |
+| 🔧 Mão na massa | Quer operar junto | Pergunta prática: revela o problema operacional e o efeito real do aporte |
+| 🤫 Investidor silencioso | Dá o dinheiro e não atrapalha | Pergunta pouco, mas cada pergunta custa meia ficha |
+
+**Reputação.** De 1 a 5 estrelas, visível a todos. Todos começam com 3.
+
+| Acontecimento | Efeito |
+|---|---|
+| Empresa da carteira fecha um ano crescendo | +½ estrela |
+| Aquisição de uma empresa da carteira | +1 estrela |
+| Recusar a contraproposta do fundador | −½ estrela |
+| Desistir de um acordo na due diligence | −1 estrela (sem perda, se houve problema escondido) |
+| Empresa da carteira vai à falência | −½ estrela |
+
+A reputação cria memória entre as empresas: quem trata mal um fundador paga por isso com os próximos.
 
 ## 4. Valuation
 
@@ -179,25 +227,77 @@ O tipo de acordo vira uma decisão de verdade. Empresa lucrativa que não cresce
 
 ## 6. Perguntas
 
-Sai o "3 opções, 1 por empresa". Entra um orçamento de perguntas.
+As perguntas deixam de ser só coleta de informação. **Toda pergunta faz três coisas:** revela um dado, mexe na relação entre o fundador e quem perguntou, e pode causar uma reviravolta que muda o resto da rodada.
 
-- Cada Shark tem **fichas de pergunta para a partida inteira**: 1,5 por empresa, arredondado para cima (12 fichas para 8 empresas).
-- Em cada empresa, o Shark pode gastar de 0 a 3 fichas. **Onde cavar fundo passa a ser uma escolha.**
-- As respostas são públicas, como no programa. Perguntar ajuda a mesa toda; guardar a ficha é uma aposta.
-- As respostas trazem **números**, não frases prontas.
+### 6.1 Fichas de pergunta
+
+- Cada Shark tem **fichas para a partida inteira**: 1,5 por empresa, arredondado para cima (9 fichas para 6 empresas, 18 para 12).
+- Em cada empresa, o Shark gasta de 0 a 3 fichas. Onde cavar fundo passa a ser uma escolha.
+- A fase de perguntas é aberta: quem quiser pergunta, em qualquer ordem, até o tempo acabar ou todos passarem.
+- Pergunta e resposta são públicas, como no programa.
+
+### 6.2 Temas
 
 | Tema | O que revela |
 |---|---|
-| Vendas | Receita mês a mês dos últimos 12 meses (mostra sazonalidade e se o crescimento é recente) |
+| Vendas | Receita mês a mês: sazonalidade e se o crescimento é recente |
 | Custos | Custo unitário, preço e margem bruta real |
-| Clientes | CAC, recompra e concentração (quanto da receita vem do maior cliente) |
-| Caixa e dívida | Fôlego em meses, taxa de juros e vencimento da dívida |
+| Clientes | CAC, recompra e quanto da receita vem do maior cliente |
+| Caixa e dívida | Fôlego em meses, juros e vencimento da dívida |
 | Proteção | Patente, marca, contrato de exclusividade ou nada |
 | Time | Quem toca o negócio e se o fundador se dedica em tempo integral |
-| Uso do dinheiro | Para onde vai o aporte. Define o efeito dele no crescimento |
-| Sócios | Quem já é sócio e se alguma rodada anterior deu direitos especiais |
+| Uso do dinheiro | Para onde vai o aporte e o efeito dele no crescimento |
+| Sócios | Quem já é sócio e se há outra proposta na mesa |
+| Preço | Por que a empresa vale o que pede. Indica o quanto o fundador cede |
 
-O fundador de perfil **Vendedor** arredonda os números para cima (de 10% a 30%). A ficha pública dele também vem inflada. Só a due diligence mostra o valor real.
+### 6.3 O tom da pergunta
+
+Ao perguntar, o Shark escolhe o tom. O tom do seu estilo é gratuito; outro tom custa meia ficha a mais.
+
+| Tom | Efeito na resposta | Risco |
+|---|---|---|
+| Acolhedor | O fundador revela o dado e mais um do mesmo tema | Fundador Vendedor aproveita para enfeitar |
+| De pressão | Resposta sem enfeite. Número inflado tem chance de cair | Irrita Teimoso e Sonhador: afinidade cai |
+| Prático | Revela também o que o fundador faria no dia seguinte ao aporte | Nenhum; revela menos número |
+| Neutro | Só o dado pedido | Nenhum |
+
+### 6.4 A pista de afinidade
+
+A resposta sempre vem com uma **reação do fundador a quem perguntou**. É assim que a afinidade pessoal aparece, sem número na tela.
+
+| Afinidade do fundador por quem perguntou | Como a resposta soa |
+|---|---|
+| Alta (acima de 1,04) | Chama o Shark pelo nome, elogia, se alonga: "Que bom que foi você quem perguntou..." |
+| Neutra | Resposta direta, sem floreio |
+| Baixa (abaixo de 0,96) | Curta e seca, olha para os outros: "Como eu já disse no pitch..." |
+
+Os textos variam, para o jogador aprender a ler o tom em vez de decorar frases. Perguntar passa a ter um valor só de quem pergunta, mesmo com a resposta sendo pública.
+
+Cada pergunta também **move** a afinidade de quem perguntou: de +0,01 a +0,03 se o tom combina com o perfil do fundador, e de −0,01 a −0,03 se não combina.
+
+### 6.5 Reviravoltas
+
+Uma pergunta pode disparar uma reviravolta, anunciada a toda a mesa com destaque. O que dispara é a combinação de tema, tom e os dados escondidos da empresa. Há no máximo duas por empresa.
+
+| Reviravolta | O que dispara | O que muda no fluxo |
+|---|---|---|
+| 🎭 **Máscara caiu** | Pressão em Vendas ou Custos de um fundador que inflou os números | A ficha é corrigida na frente de todos. O piso cai 15%. Quem perguntou ganha ½ estrela |
+| 😰 **Fundador abalado** | Pressão no ponto fraco da empresa (dívida alta, cliente único, sem proteção) | A negociação perde uma rodada. O piso cai 5% |
+| 🌟 **Brilhou no palco** | Qualquer tom no ponto forte da empresa | O piso sobe 5% e a negociação ganha uma rodada extra de guerra de ofertas |
+| 🤝 **"Quero ouvir você primeiro"** | Tom que combina com o perfil, feito por um Shark de afinidade alta | Esse Shark faz uma oferta exclusiva antes da negociação. Se o fundador aceitar, a empresa sai da mesa |
+| 📨 **Outra proposta na mesa** | Tema Sócios, quando existe investidor de fora interessado | O fundador revela um valuation mínimo. Ofertas abaixo dele são recusadas sem contraproposta, e a negociação tem uma rodada só |
+| 🚪 **"Chega de perguntas"** | Terceira pergunta de pressão seguida, ou qualquer pressão em um Teimoso já irritado | A fase de perguntas acaba na hora. As fichas não usadas ficam com os jogadores |
+| 🔓 **Abriu o jogo** | Tom acolhedor ou prático em Uso do dinheiro ou Caixa | O fundador passa a aceitar empréstimo ou royalty sem penalidade nesta negociação |
+| 💔 **Ofendido** | Pressão no tema Preço de um Sonhador ou Teimoso | O fundador não aceita oferta de quem perguntou nesta empresa, a menos que seja a única |
+
+Efeitos em cadeia:
+
+- **O número de rodadas da negociação deixa de ser fixo.** Começa em 2 e as reviravoltas levam para 1, 2 ou 3.
+- **Uma pergunta pode tirar a empresa da mesa** antes do leilão ("quero ouvir você primeiro").
+- **Uma pergunta pode tirar o próprio perguntador do jogo** naquela empresa ("ofendido").
+- **Perguntar pouco também é jogada.** Se ninguém pressiona, um fundador que inflou os números chega intacto à negociação, e só a due diligence mostra a verdade.
+
+Os bots também perguntam e também disparam reviravoltas.
 
 ## 7. Negociação
 
@@ -205,40 +305,110 @@ Sai o lance fechado único. Entra uma negociação aberta de até 3 rodadas. O m
 
 ### 7.1 Rodadas
 
+A negociação tem **2 rodadas por padrão**. As reviravoltas das perguntas podem reduzir para 1 ou aumentar para 3.
+
 | Rodada | Tempo | O que cada Shark faz, ao mesmo tempo |
 |---|---|---|
-| 1. Abertura | 30 s | **Ofertar**, **esperar** (uma vez só) ou **sair** |
-| 2. Reação | 20 s | Melhorar a oferta, propor dupla a outro Shark, manter ou sair |
-| 3. Decisão final | 15 s | Última oferta ou sair |
+| Abertura | 30 s | **Ofertar**, **esperar** (uma vez só) ou **sair** |
+| Reação | 20 s | Melhorar a oferta, propor dupla a outro Shark, manter ou sair |
+| Guerra de ofertas (só com "brilhou no palco") | 15 s | Última oferta ou sair |
 
-No fim de cada rodada todas as ofertas são reveladas e o fundador reage:
+No fim de cada rodada todas as ofertas são reveladas e o fundador reage conforme o score da melhor oferta:
 
-- **Aceita** uma oferta, e a negociação termina.
+- **Fecha** com ela, e a negociação termina.
 - **Faz contraproposta** às duas melhores, dizendo em público o que quer ("menos participação", "sem royalty").
 - **Recusa tudo** e segue para a próxima rodada, se houver.
 
-Sair é público e definitivo para aquela empresa. Quando todos saem, não há acordo. Muitas empresas se resolvem na primeira rodada, então o tempo médio por empresa fica parecido com o de hoje.
+Se quem recebeu a contraproposta recusar, **o fundador consulta a segunda melhor oferta** antes de desistir.
 
-### 7.2 Como o fundador compara as ofertas
+Sair é público e definitivo para aquela empresa. Quando todos saem, não há acordo.
 
-Cada oferta recebe uma nota. O fundador aceita a melhor se a nota for 1 ou mais.
+### 7.2 O score
+
+O fundador dá uma nota a cada oferta. Quatro fatores se multiplicam:
 
 ```
-nota = valuation pré-aporte da oferta ÷ piso
-       × (1 + valor estratégico)
-       × (1 − penalidades)
+score = fator do valor      (0,80 a 1,20)
+      × afinidade pessoal   (0,90 a 1,10)
+      × afinidade de nicho  (0,90 a 1,10)
+      × humor do dia        (0,95 a 1,05)
 ```
 
-| Fator | Efeito |
+| Score | Decisão do fundador |
 |---|---|
-| Shark especialista no segmento | +10% |
-| Oferta em dupla com um especialista | +5% |
-| Cada 1% de royalty sobre a receita | −8% |
-| Empréstimo no lugar de participação | +10% se a empresa gera caixa; inaceitável se queima caixa |
-| Valor do aporte abaixo de 70% do pedido | Inaceitável. O plano não fecha |
-| Participação total acima de 49% | Inaceitável, salvo fundador desesperado |
+| 1,00 ou mais | Fecha negócio |
+| De 0,90 a 0,99 | Faz contraproposta |
+| Abaixo de 0,90 | Recusa |
 
-A cada rodada sem acordo, o piso do fundador cai 5% (10% se for Sonhador, 0% se for Teimoso). Esperar pode baratear o negócio, mas dá tempo para outro Shark levar.
+A cada rodada sem acordo, a exigência cai 5% (10% com fundador Sonhador, nada com Teimoso).
+
+#### Fator do valor
+
+Compara a oferta com o **piso** do fundador (seção 4.3), que é escondido. O jogador o estima pela ficha, pelo selo de preço e pela pergunta de Preço.
+
+```
+fator do valor = 50% × (valuation da oferta ÷ valuation do piso)
+               + 25% × (dinheiro ofertado ÷ dinheiro pedido)         no máximo 1
+               + 25% × (participação do piso ÷ participação ofertada)  no máximo 1,2
+```
+
+O resultado é limitado entre 0,80 e 1,20.
+
+- "Participação do piso" é a fatia que o fundador aceitaria ceder pelo dinheiro pedido, ao valuation do piso.
+- Dar mais dinheiro que o pedido não rende pontos. Dar menos, sim, tira.
+- Abaixo de 0,80 no cálculo bruto, o fundador nem considera a oferta.
+- Acima de 1,20, pagar mais não ajuda. Não dá para comprar a empresa só no dinheiro contra um Shark de quem o fundador gosta.
+
+#### Afinidade pessoal
+
+Parte do encontro entre o perfil do fundador e o estilo do Shark:
+
+| | Pé no chão | Sonhador | Teimoso | Desesperado | Vendedor |
+|---|---|---|---|---|---|
+| 🧭 Mentor | 1,00 | 1,05 | 0,96 | 1,04 | 1,00 |
+| 🔪 Negociador duro | 1,04 | 0,96 | 0,94 | 0,98 | 1,02 |
+| 🔧 Mão na massa | 1,02 | 1,02 | 0,96 | 1,06 | 0,98 |
+| 🤫 Silencioso | 1,00 | 1,00 | 1,06 | 0,96 | 1,04 |
+
+Depois somam-se:
+
+- **Reputação:** +0,02 por estrela acima de 3 e −0,02 por estrela abaixo.
+- **Perguntas feitas a este fundador:** de −0,03 a +0,03 cada, conforme o tom (seção 6.4).
+
+O total é limitado entre 0,90 e 1,10.
+
+#### Afinidade de nicho
+
+| Relação entre a especialidade do Shark e o segmento da empresa | Fator |
+|---|---|
+| Mesmo segmento | 1,10 |
+| Segmento vizinho | 1,03 |
+| Sem relação | 0,95 |
+| O Shark já é sócio de uma concorrente direta | 0,90 |
+
+Segmentos vizinhos: Moda e Varejo; Alimentação e Varejo; Tecnologia e Finanças; Imobiliário e Finanças; Tecnologia e Varejo.
+
+#### Humor do dia
+
+Sorteado uma vez para cada par de empresa e Shark, entre 0,95 e 1,05. Reenviar a mesma oferta não muda o resultado.
+
+#### Ajustes pelo tipo de acordo
+
+Multiplicam o score, depois dos quatro fatores:
+
+| Situação | Efeito |
+|---|---|
+| Cada 1% de royalty sobre a receita | −8% (sem penalidade após "abriu o jogo") |
+| Empréstimo no lugar de participação | +10% se a empresa gera caixa; inaceitável se queima caixa |
+| Oferta em dupla | Usa a melhor afinidade de nicho e a média das afinidades pessoais |
+| Participação total dos Sharks acima de 49% | Inaceitável, salvo fundador Desesperado |
+
+#### O que os números significam
+
+- Com tudo neutro, igualar o piso fecha negócio.
+- O melhor conjunto de afinidades (1,10 × 1,10 × 1,05 = 1,27) fecha até com fator do valor de 0,80, o mínimo que o fundador considera.
+- O pior conjunto (0,90 × 0,90 × 0,95 = 0,77) não fecha nem no teto do fator do valor: 1,20 × 0,77 = 0,92, que só rende contraproposta. **Um fundador que não gosta de você não vende para você de primeira.**
+- O humor do dia sozinho move o score em no máximo 5%. A sorte desempata, mas não decide.
 
 ### 7.3 Oferta relâmpago
 
@@ -405,16 +575,27 @@ Balanço: caixa de R$ 80.000 e dívida de R$ 150.000. A dívida líquida é de R
 
 **O que o servidor sabe:** múltiplo justo de 1,5. Valor da operação de R$ 1.800.000 e valor justo dos sócios de R$ 1.730.000. O piso é 85% disso: R$ 1.470.000.
 
-**Rodada 1:**
+Para a afinidade, vale o lado Sonhador da fundadora. O piso de R$ 1.470.000 equivale a ceder 16,9% pelos R$ 300.000 pedidos.
 
-| Shark | Oferta | Pré-aporte | Ajuste | Nota |
-|---|---|---|---|---|
-| A (especialista em Alimentação) | R$ 300 mil por 16% | 1.575.000 | +10% | 1.732.500 ÷ 1.470.000 = **1,18** |
-| B | R$ 300 mil por 12%, mais royalty de 3% da receita | 2.200.000 | −24% | 1.672.000 ÷ 1.470.000 = **1,14** |
-| C | R$ 150 mil por 8% | — | Menos de 70% do aporte pedido | Inaceitável |
-| D | Sai | — | — | — |
+**Nas perguntas:** o Shark A (Mentor) pergunta sobre Uso do dinheiro em tom acolhedor. A resposta vem calorosa ("Que bom que foi você quem perguntou...") e dispara **"abriu o jogo"**. O Shark B (Negociador duro) pressiona no tema Preço e dispara **"ofendido"**: ela não aceita oferta dele nesta empresa, a menos que seja a única.
 
-A fundadora aceita a oferta de A. O valuation nominal de B era maior, mas o royalty e a falta de especialidade pesaram.
+**Rodada de abertura:**
+
+| | Shark A | Shark C |
+|---|---|---|
+| Perfil | Mentor, especialista em Alimentação, 3 estrelas | Silencioso, especialista em Tecnologia, 4 estrelas |
+| Oferta | R$ 300 mil por 16% | R$ 300 mil por 13% |
+| Valuation pré-aporte | R$ 1.575.000 | R$ 2.007.692 |
+| Valuation ÷ piso | 1,071 | 1,366 |
+| Dinheiro ÷ pedido | 1,00 | 1,00 |
+| Participação do piso ÷ ofertada | 16,9 ÷ 16 = 1,06 | 16,9 ÷ 13 = 1,30 → 1,20 |
+| **Fator do valor** | 0,536 + 0,250 + 0,265 = **1,05** | 0,683 + 0,250 + 0,300 = 1,23 → **1,20** |
+| Afinidade pessoal | 1,05 + 0,02 da pergunta = **1,07** | 1,00 + 0,02 da reputação = **1,02** |
+| Afinidade de nicho | Mesmo segmento: **1,10** | Sem relação: **0,95** |
+| Humor do dia | **0,98** | **1,01** |
+| **Score** | 1,05 × 1,07 × 1,10 × 0,98 = **1,21** | 1,20 × 1,02 × 0,95 × 1,01 = **1,17** |
+
+Os dois passam de 1,00. A fundadora fecha com A, que ofereceu um valuation 22% menor que o de C. O que pesou foi o segmento e a pergunta bem feita. O Shark B, ofendido, ficou de fora, e o Shark D saiu.
 
 **Ano 1**, com A usando "abrir portas" (+15 pontos):
 
@@ -430,13 +611,39 @@ Valor da operação a 1,5× a receita: R$ 2.790.000. A empresa agora tem mais ca
 
 ## 13. Bots
 
-Os bots passam a avaliar como um analista simples: estimam o múltiplo pelo segmento, crescimento e margem, descontam a dívida líquida e comparam com o pedido. Continuam sem ler dados escondidos.
+Os bots avaliam como um analista: estimam o múltiplo pelo segmento, crescimento e margem, descontam a dívida líquida e comparam com o pedido. Continuam sem ler dados escondidos. Cada bot tem especialidade, estilo e reputação, como um jogador.
 
-| Estilo | Erro de avaliação | Acordos preferidos | Na negociação |
+### Como o bot decide o lance
+
+O bot conhece a fórmula do score, mas não os valores escondidos. Ele estima o piso pela ficha e pelas respostas, estima a própria afinidade pelo tom das respostas que recebeu e escolhe a oferta de **maior retorno esperado**:
+
+```
+retorno esperado = chance de fechar com esta oferta × (valor estimado da fatia − dinheiro investido)
+```
+
+### Nível
+
+O líder escolhe o nível de cada bot ao adicioná-lo.
+
+| | 🐟 Fácil | 🦈 Médio | 🐋 Difícil |
 |---|---|---|---|
-| Cauteloso | ±10% | Empréstimo e royalty; evita o estágio Ideia | Sai cedo |
-| Equilibrado | ±15% | Participação | Melhora a oferta uma vez |
-| Agressivo | ±25% | Participação; usa a oferta relâmpago | Vai até a rodada 3 |
+| Erro ao avaliar a empresa | ±25% | ±15% | ±8% |
+| Lê o tom das respostas | Não | Às vezes | Sim |
+| Reage às ofertas reveladas | Não: repete o lance | Melhora uma vez, se estiver perto | Cobre a melhor oferta até o limite do próprio valor |
+| Guarda dinheiro | Não: gasta nas primeiras | Reserva para a própria especialidade | Planeja pelo número de empresas que faltam e pela especialidade |
+| Perguntas | Ao acaso | No ponto fraco aparente | Escolhe tema e tom para ganhar afinidade ou derrubar o piso |
+| Oferta relâmpago | Nunca | Raramente | Quando a empresa parece barata antes das perguntas |
+| Sai da negociação | Na primeira recusa | Na segunda | Só quando o preço passa do valor |
+
+### Temperamento
+
+Além do nível, cada bot tem um temperamento sorteado, que define o gosto e não a competência.
+
+| Temperamento | Acordos preferidos | Margem de segurança |
+|---|---|---|
+| Cauteloso | Empréstimo e royalty; evita o estágio Ideia | Só paga 15% abaixo do valor estimado |
+| Equilibrado | Participação | Paga até o valor estimado |
+| Agressivo | Participação; usa a oferta relâmpago | Paga até 15% acima |
 
 ## 14. Impacto na implementação
 
@@ -460,13 +667,31 @@ O [ARQUITETURA.md](ARQUITETURA.md) descreve o esquema e a API da v0.3. Ele preci
 | 4 | Royalty, empréstimo e oferta em dupla | Dependem da simulação por caixa |
 | 5 | Due diligence, fichas de pergunta e momentos de programa | Tempero |
 
-## 15. Decisões em aberto
+## 15. Decisões
 
-1. **Duração.** Com rodadas e ações de sócio, a partida de 8 empresas deve passar de 30 minutos. Vale reduzir o padrão para 6 empresas?
-2. **Complexidade.** A ficha financeira assusta quem nunca viu uma DRE. Vale um modo "simples" que mostra só receita, lucro, dívida e o múltiplo já calculado?
-3. **Perguntas públicas ou privadas?** Públicas imitam o programa. Privadas premiam quem pergunta.
-4. **Votação na aquisição.** Hoje o fundador decide sozinho. Os Sharks sócios deveriam votar?
-5. **Imposto sobre ganho de capital.** Ficou de fora para não pesar. Entra?
+### Tomadas
+
+| Tema | Decisão |
+|---|---|
+| Escolha do empreendedor | Score com quatro fatores multiplicados (seção 7.2) |
+| Sorte | Humor do dia de 0,95 a 1,05, sorteado uma vez por empresa e por Shark |
+| Afinidade pessoal | Perfil do fundador × estilo do Shark, mais reputação. Aparece no tom das respostas, nunca como número |
+| Afinidade de nicho | Em graus: mesmo segmento, vizinho, sem relação e conflito de interesse |
+| Fator do valor | Valuation (50%), dinheiro (25%) e participação (25%) |
+| Segunda melhor oferta | Consultada quando o primeiro recusa a contraproposta |
+| Negociação | Rodadas abertas, com ofertas simultâneas reveladas no fim de cada uma. De 1 a 3 rodadas, conforme as perguntas |
+| Perguntas | Alteram o fluxo: movem a afinidade e disparam reviravoltas (seção 6.5) |
+| Bots | Reagem às ofertas e guardam dinheiro. Três níveis, escolhidos por bot |
+| Tamanho da partida | De 6 a 12 empresas, à escolha da sala |
+| Ficha financeira | Resumida e gamificada por padrão; a completa vira um extrato visual |
+| Regras antigas | A v0.3 deixa de ser mantida. Só a v2 evolui |
+| Onde implementar | No fork, branch `arquitetura-go`, em Go |
+
+### Em aberto
+
+1. **Votação na aquisição.** Hoje o fundador decide sozinho. Os Sharks sócios deveriam votar?
+2. **Imposto sobre ganho de capital.** Ficou de fora para não pesar. Entra?
+3. **Duração.** Rodadas, perguntas livres e ações de sócio alongam a partida. Só o teste dirá se 6 empresas cabem em 15 a 20 minutos.
 
 ## 16. Glossário
 
