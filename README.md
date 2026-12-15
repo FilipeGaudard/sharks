@@ -172,6 +172,7 @@ Regras e fórmulas completas: [docs/GAMEPLAY-V2.md](docs/GAMEPLAY-V2.md).
 |---|---|
 | [docs/GAMEPLAY-V2.md](docs/GAMEPLAY-V2.md) | Regras da v2, com as fórmulas e uma tabela do que já está implementado |
 | [docs/GAMEPLAY.md](docs/GAMEPLAY.md) | Regras do jogo original (v0.3), para referência |
+| [docs/DEPLOY.md](docs/DEPLOY.md) | Como colocar o jogo no ar: servidor e banco num host, site no GitHub Pages |
 | [docs/ARQUITETURA.md](docs/ARQUITETURA.md) | Desenho completo da arquitetura, já pensando nas regras da v2 |
 | [docs/00-DOCUMENTACAO-ATUAL.md](docs/00-DOCUMENTACAO-ATUAL.md) | Avaliação da documentação do projeto original |
 
@@ -192,4 +193,5 @@ Fora das regras:
 
 - **Teste com vários humanos.** No navegador foi conferida uma partida de um jogador contra três bots. Falta jogar com duas ou mais pessoas.
 - **Balanceamento fino.** Os números são calibragem inicial. Em 1.000 partidas simuladas, o bot fácil termina 6% abaixo do dinheiro parado, o médio 1% acima e o difícil 3% acima; um teste garante essa ordem. Só partidas com gente de verdade dirão se está divertido.
-- **Deploy**, **limite de requisições** e **mais de uma instância do servidor** (o hub WebSocket vive na memória de um processo).
+- **Deploy de verdade.** Os arquivos estão prontos (`render.yaml`, workflow do Pages e `docs/DEPLOY.md`) e o site em uma origem falando com o servidor em outra foi testado localmente. Ninguém publicou ainda.
+- **Limite de requisições** e **mais de uma instância do servidor** (o hub WebSocket vive na memória de um processo).

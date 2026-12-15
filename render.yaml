@@ -1,0 +1,25 @@
+# Render Blueprint: cria o servidor do SHARKS e um Postgres de uma vez.
+# No painel do Render: New > Blueprint > escolha este repositório.
+# Veja docs/DEPLOY.md para o passo a passo.
+services:
+  - type: web
+    name: sharks
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /healthz
+    envVars:
+      - key: DATABASE_URL
+        fromDatabase:
+          name: sharks-db
+          property: connectionString
+      # Origens que podem chamar o servidor, separadas por vírgula e sem barra no fim.
+      # Exemplo: https://eunathhan.github.io
+      - key: ALLOWED_ORIGINS
+        sync: false
+      - key: ROOM_TTL_HOURS
+        value: "24"
+
+databases:
+  - name: sharks-db
+    databaseName: sharks
+    user: sharks

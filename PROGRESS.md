@@ -87,3 +87,9 @@ No branch `arquitetura-go`. As regras da v0.3 foram substituídas.
 - Médio e difícil: corrigem a avaliação pelas respostas sobre clientes, proteção e time (o difícil com o dobro do peso).
 - Difícil: desconta empresas com caixa no fim ou sem vendas e exige mais margem de segurança.
 - 1.000 partidas simuladas: fácil 0,94; médio 1,01; difícil 1,03 sobre o dinheiro parado. Um teste falha se a ordem se inverter.
+
+## 2026-12-15 — fork: preparação do deploy
+
+- `render.yaml` (servidor + Postgres), workflow `pages.yml` (site no GitHub Pages) e `docs/DEPLOY.md` com o passo a passo.
+- Testado localmente: site servido em uma origem e em subpasta (`/sharks/`), servidor em outra, com `ALLOWED_ORIGINS` restrito. Criar sala, adicionar bot e WebSocket funcionaram; uma origem não autorizada não recebe permissão de CORS.
+- Não testado: o `render.yaml` numa conta do Render e o workflow do Pages no GitHub.
