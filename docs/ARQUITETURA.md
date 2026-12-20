@@ -1,524 +1,221 @@
-# SHARKS — Documentação técnica (Go + React + PostgreSQL)
+# SHARKS — Arquitetura
 
-Este documento descreve a arquitetura **proposta**: backend em Go, frontend em React e banco PostgreSQL. Nada disto está implementado ainda. A arquitetura atual (regras em PL/pgSQL, modos P2P e Supabase) está resumida em [00-DOCUMENTACAO-ATUAL.md](00-DOCUMENTACAO-ATUAL.md). As regras que este documento implementa são as da proposta [GAMEPLAY-V2.md](GAMEPLAY-V2.md): ficha financeira, negociação em rodadas, tipos de acordo, due diligence e simulação por caixa. As regras em vigor hoje (v0.3) estão em [GAMEPLAY.md](GAMEPLAY.md).
+Este documento descreve o que está construído no fork `FilipeGaudard/sharks`, branch `arquitetura-go`: backend em Go, frontend em React e banco PostgreSQL, jogando o núcleo das regras da v2. As regras estão em [GAMEPLAY-V2.md](GAMEPLAY-V2.md), que também lista o que ainda não foi implementado.
+
+A última seção trata do que muda na arquitetura quando as partes que faltam entrarem.
 
 ## 1. Resumo
 
 | Camada | Tecnologia | Responsabilidade |
 |---|---|---|
 | Frontend | React 19, TypeScript, Vite, Tailwind CSS 4 | Telas, animações e som. Não decide nada |
-| Backend | Go (um binário) | Todas as regras, relógio das fases, bots, autenticação e envio de estado |
-| Banco | PostgreSQL 16 ou mais novo | Guarda o estado. Não contém regra de jogo |
+| Backend | Go 1.22, um binário | Todas as regras, relógio das fases, bots, sessão e envio de estado |
+| Banco | PostgreSQL 16 | Guarda o estado. Não contém regra de jogo |
 
-Princípios, herdados da versão atual:
+Três princípios:
 
-1. **O servidor é a única autoridade.** O cliente envia intenções e recebe o estado já filtrado para ele.
+1. **O servidor é a única autoridade.** O navegador envia intenções e recebe o estado já filtrado para aquele jogador.
 2. **Uma ação por vez em cada sala.** Toda ação abre uma transação e trava a linha da sala.
-3. **Informação escondida nunca sai do servidor antes da hora.** Atributos ocultos das empresas e propostas secretas são filtrados na projeção do estado.
+3. **Informação escondida não sai do servidor antes da hora.** O piso do fundador, o perfil dele, as afinidades e as ofertas da rodada em andamento são filtrados na projeção do estado.
 
-## 2. O que muda em relação a hoje
-
-| Tema | Hoje | Proposto |
-|---|---|---|
-| Regras | 1.400 linhas de PL/pgSQL | Pacote Go `internal/game`, puro e testável sem banco |
-| Transporte | RPC do PostgREST, WebRTC ou polling | REST para ações e WebSocket para estado |
-| Relógio | Um cliente precisa pedir `get_state` para a fase avançar | Agendador no servidor |
-| Bots | Agem quando algum cliente chama o servidor | Agem pelo agendador |
-| Aleatoriedade | `random()` do Postgres | Gerador injetável, com semente nos testes |
-| Estado em JSONB | `pub`, `hidden`, `sim`, `settings`, `counter`, `verdict` | Colunas tipadas onde há consulta; JSONB só para respostas, relatórios e reações do fundador |
-| Hospedagem | GitHub Pages, sem servidor | Pages para o front, mais um host para o Go e o Postgres |
-| Regras do jogo | v0.3: lance único e simulação por fator escondido | v2: finanças por empresa, acordos de vários tipos e anos simulados por caixa |
-| Dinheiro dos jogadores | Uma coluna `cash` alterada direto | Livro-caixa: cada entrada e saída é um lançamento |
-
-### Consequência importante: o modo P2P acaba
-
-Hoje o jogo roda sem servidor porque o Postgres (PGlite) executa no navegador do criador da sala. Um backend em Go não roda no navegador de forma prática. Com esta arquitetura:
-
-- **É preciso hospedar** o binário Go e um Postgres. Há planos gratuitos limitados (Fly.io, Render, Railway, Neon), mas deixa de ser custo zero garantido.
-- Em troca, somem os três maiores riscos atuais: NAT e falta de TURN no WebRTC, dependência de relays Nostr públicos e o host que pode ler o banco e trapacear.
-
-## 3. Visão geral
+## 2. Visão geral
 
 ```
-┌──────────────┐  HTTPS (REST)   ┌───────────────────────────────┐        ┌────────────┐
-│  React (SPA) │ ───────────────▶│  API HTTP                     │        │            │
-│              │                 │    └ serviço de sala ─────────┼──────▶ │ PostgreSQL │
-│              │ ◀───────────────│  Hub WebSocket                │  pgx   │            │
-└──────────────┘  WSS (estado)   │  Agendador (prazos e bots) ───┼──────▶ │            │
-                                 └───────────────────────────────┘        └────────────┘
-                                          binário Go único
+┌──────────────┐  HTTPS (ações)    ┌──────────────────────────────┐        ┌────────────┐
+│  React (SPA) │ ─────────────────▶│  API REST                    │        │            │
+│  frontend/   │                   │    └ serviço de sala ────────┼──────▶ │ PostgreSQL │
+│              │ ◀─────────────────│  Hub WebSocket               │  pgx   │            │
+└──────────────┘  WSS (estado)     │  Agendador (prazos e bots) ──┼──────▶ │            │
+                                   └──────────────────────────────┘        └────────────┘
+                                        backend/ (um binário Go)
 ```
 
-Fluxo de uma ação (exemplo: enviar oferta):
+Caminho de uma ação (exemplo: enviar uma oferta):
 
-1. O cliente faz `POST /api/rooms/{id}/offer` com o token do jogador.
-2. O serviço abre uma transação e executa `SELECT ... FROM rooms WHERE id = $1 FOR UPDATE`.
-3. Carrega o estado da sala, chama a função pura do pacote `game` e grava o resultado.
-4. Confirma a transação.
-5. O hub envia a cada jogador conectado o estado projetado para ele.
-6. O agendador reprograma o próximo prazo da sala.
+1. O navegador faz `POST /api/rooms/{id}/offer` com o token do jogador.
+2. O serviço abre uma transação e carrega a sala inteira com `SELECT ... FOR UPDATE`.
+3. Só depois da trava ele lê o relógio. Assim o horário do servidor nunca anda para trás dentro de uma sala.
+4. A função de regra altera o estado em memória. Em seguida os bots agem e as fases vencidas avançam.
+5. O estado é gravado e a transação é confirmada.
+6. O hub envia a cada jogador conectado o estado que ele pode ver.
 
-## 4. Estrutura do repositório
+O navegador descarta qualquer estado com horário mais antigo que o último aplicado. Isso resolve mensagens que chegam fora de ordem.
+
+## 3. Estrutura do repositório
 
 ```
 sharks/
 ├── backend/
-│   ├── cmd/server/main.go          # inicialização, configuração, encerramento limpo
+│   ├── cmd/server/main.go        # inicialização, configuração e encerramento limpo
 │   ├── internal/
-│   │   ├── game/                   # REGRAS PURAS: sem banco, sem HTTP, sem relógio global
-│   │   │   ├── types.go            # Room, Player, Company, Financials, Deal, Offer, Phase
-│   │   │   ├── settings.go         # padrões, limites e tabela de calibragem
-│   │   │   ├── segments.go         # margem, capital de giro e múltiplos por segmento
-│   │   │   ├── company.go          # geração: estágio, ficha financeira, fundador, momento
-│   │   │   ├── valuation.go        # valor da operação, valor dos sócios, justo, pedido e piso
-│   │   │   ├── questions.go        # temas e respostas em números
-│   │   │   ├── founder.go          # perfis e nota das ofertas
-│   │   │   ├── negotiation.go      # rodadas, relâmpago, dupla, contraproposta
-│   │   │   ├── deals.go            # participação, royalty, empréstimo e misto
-│   │   │   ├── diligence.go        # relatório, renegociação e desistência
-│   │   │   ├── year.go             # um ano: DRE, caixa, dividendos, eventos e cenário
-│   │   │   ├── rescue.go           # rodada de socorro, diluição e falência
-│   │   │   ├── actions.go          # ações de sócio e saídas
-│   │   │   ├── scoring.go          # patrimônio final, realizado e no papel
-│   │   │   ├── phases.go           # máquina de fases: Advance, AllDone
-│   │   │   ├── bots.go             # avaliação e decisões dos bots
-│   │   │   ├── view.go             # projeção do estado por jogador
-│   │   │   └── rng.go              # interface Rand
-│   │   ├── store/                  # acesso ao Postgres (sqlc + pgx)
-│   │   ├── service/                # casos de uso: transação + game + store
-│   │   ├── httpapi/                # rotas, middlewares, erros
-│   │   ├── realtime/               # hub WebSocket
-│   │   └── scheduler/              # prazos de fase, bots, limpeza
-│   ├── migrations/                 # SQL versionado (goose)
-│   ├── queries/                    # SQL de entrada do sqlc
-│   ├── sqlc.yaml
-│   └── go.mod
-├── frontend/                       # o src/ atual, com o transporte trocado
-│   └── src/
-│       ├── lib/api.ts              # substitui transport.ts e p2p/
-│       ├── lib/useRoom.ts
-│       ├── phases/  screens/  components/
+│   │   ├── game/                 # REGRAS PURAS: sem banco, sem rede e sem relógio global
+│   │   │   ├── types.go          # sala, jogador, empresa, pergunta, oferta e utilitários
+│   │   │   ├── lobby.go          # configurações, entrar, sair, líder, iniciar, bots
+│   │   │   ├── names.go          # segmentos e listas de nomes, produtos, cidades
+│   │   │   ├── company.go        # economia dos segmentos, valuation e geração de empresas
+│   │   │   ├── questions.go      # temas, tons, respostas, afinidade e reviravoltas
+│   │   │   ├── score.go          # o score do empreendedor e a contraproposta
+│   │   │   ├── phases.go         # máquina de fases, rodadas e ações dos jogadores
+│   │   │   ├── sim.go            # 4 anos por caixa e resultado final
+│   │   │   ├── bots.go           # leitura da empresa, lance, perguntas e níveis
+│   │   │   ├── view.go           # o que cada jogador pode ver
+│   │   │   └── game_test.go
+│   │   ├── store/                # carrega e grava a sala; aplica migrações
+│   │   ├── service/              # transação + regras + aviso aos conectados; sessão
+│   │   ├── httpapi/              # rotas REST, WebSocket, CORS, entrega do frontend
+│   │   ├── realtime/             # conexões WebSocket por sala
+│   │   └── scheduler/            # relógio do servidor
+│   └── migrations/               # SQL embutido no binário
+├── frontend/src/
+│   ├── lib/api.ts                # REST e WebSocket
+│   ├── lib/useRoom.ts            # sincronização do estado
+│   ├── lib/types.ts, format.ts   # formato do estado, rótulos e textos de interface
+│   ├── components/               # pixel art, ficha da empresa, formulário da sala
+│   ├── phases/                   # uma tela por fase
+│   └── screens/                  # início, convite e a casca da partida
 ├── docs/
-├── docker-compose.yml              # Postgres para desenvolvimento
-└── .github/workflows/
+├── Dockerfile                    # imagem única: o servidor entrega a API e o frontend
+├── docker-compose.yml
+└── .github/workflows/ci.yml
 ```
 
-### Bibliotecas sugeridas
+Dependências do backend: `jackc/pgx/v5` (Postgres) e `coder/websocket`. O resto é biblioteca padrão. O acesso ao banco é escrito à mão; não há gerador de código.
 
-| Necessidade | Escolha | Motivo |
-|---|---|---|
-| Roteador HTTP | `net/http` da biblioteca padrão (Go 1.22+) | Já aceita método e parâmetros na rota |
-| Postgres | `jackc/pgx/v5` com `pgxpool` | Driver nativo, rápido e bem mantido |
-| Consultas | `sqlc` | Gera Go tipado a partir do SQL. Erro de coluna aparece na compilação |
-| Migrações | `pressly/goose` | Arquivos SQL simples, embutíveis no binário |
-| WebSocket | `coder/websocket` | API pequena, aceita `context` |
-| Logs | `log/slog` | Biblioteca padrão |
-| Testes com banco | `testcontainers-go` | Postgres real em contêiner |
+## 4. O pacote de regras
 
-São sugestões. O desenho não depende de nenhuma delas.
+Regra de ouro: **nada em `game` fala com banco ou rede, nem lê o relógio ou sorteia por conta própria.** A hora (`now`) e o acaso (`Rand`) chegam por parâmetro. Por isso os testes rodam 200 partidas completas em menos de um segundo.
 
-## 5. Banco de dados
-
-O banco só armazena. Restrições (`CHECK`, `UNIQUE`, chaves estrangeiras) ficam como rede de segurança, não como regra de jogo.
-
-### Diagrama
-
-```
-rooms 1 ─┬─ N players ──┬─ N offers          (uma por empresa, rodada e jogador)
-         │              ├─ N questions       (fichas gastas)
-         │              ├─ N deals           (acordos com empresas)
-         │              ├─ N partner_actions (uma por ano)
-         │              └─ N ledger          (livro-caixa do jogador)
-         ├─ N companies ─── N company_financials (uma linha por ano)
-         ├─ N room_years    (cenário econômico de cada ano)
-         └─ N feed
-```
-
-### Esquema
-
-```sql
-create table rooms (
-  id               uuid primary key default gen_random_uuid(),
-  code             text not null unique,
-  name             text not null check (char_length(name) between 3 and 32),
-  is_public        boolean not null default true,
-  max_players      int  not null check (max_players in (4, 5)),
-  -- configurações
-  capital          bigint not null check (capital between 100000 and 100000000),
-  company_count    int  not null check (company_count between 3 and 12),
-  pitch_secs       int  not null check (pitch_secs between 10 and 180),
-  question_secs    int  not null check (question_secs between 10 and 120),
-  round_secs       int  not null check (round_secs between 15 and 180),  -- rodada 1 da negociação
-  secret_bids      boolean not null default false,
-  simple_sheet     boolean not null default false,   -- ficha financeira resumida
-  -- andamento
-  status           text not null default 'lobby'
-                   check (status in ('lobby','specialty','pitch','questions','negotiation','verdict',
-                                     'diligence','partner_action','year_report','rescue','results','closed')),
-  leader_id        uuid,
-  season           int  not null default 0,          -- temporada atual
-  year             int  not null default 0,          -- anos já simulados (0 a 4)
-  current_idx      int  not null default 0,          -- empresa no palco
-  nego_round       int  not null default 0,          -- 1 a 3
-  founder_reply    jsonb,                            -- reação pública do fundador à última rodada
-  verdict          jsonb,
-  phase_seq        int  not null default 0,
-  phase_started_at timestamptz,
-  phase_deadline   timestamptz,
-  game_no          int  not null default 0,
-  rng_seed         bigint not null,                  -- semente da partida, para reproduzir e auditar
-  created_at       timestamptz not null default now(),
-  updated_at       timestamptz not null default now()
-);
-create index rooms_deadline_idx on rooms (phase_deadline) where phase_deadline is not null;
-create index rooms_public_idx   on rooms (updated_at desc) where is_public and status = 'lobby';
-
-create table players (
-  id              uuid primary key default gen_random_uuid(),
-  room_id         uuid not null references rooms(id) on delete cascade,
-  token_hash      bytea not null unique,             -- SHA-256 do token; o token puro não é guardado
-  nickname        text not null check (char_length(nickname) between 2 and 16),
-  avatar          int  not null check (avatar between 0 and 7),
-  seat            int  not null check (seat between 0 and 4),
-  is_ready        boolean not null default false,
-  specialty       text,
-  cash            bigint not null default 0 check (cash >= 0),  -- sempre igual à soma do ledger
-  question_tokens int  not null default 0,
-  flash_used      boolean not null default false,
-  ack_seq         int  not null default -1,
-  is_bot          boolean not null default false,
-  bot_style       text check (bot_style in ('cauteloso', 'equilibrado', 'agressivo')),
-  kicked          boolean not null default false,
-  left_room       boolean not null default false,
-  last_seen       timestamptz not null default now(),
-  joined_at       timestamptz not null default now()
-);
-create index players_room_idx on players (room_id);
-
-create table companies (
-  room_id        uuid not null references rooms(id) on delete cascade,
-  idx            int  not null,
-  season         int  not null,
-  -- público
-  name text not null, segment text not null, founder text not null, founder_avatar int not null,
-  city text not null, product text not null, story text not null,
-  stage          text not null check (stage in ('ideia','tracao','crescimento','lucrativa','apuros')),
-  moment         text,                               -- momento de programa, se houver
-  risks          text[] not null,
-  use_of_funds   text not null,                      -- marketing, estoque, equipe, dívida...
-  prior_investor_pct numeric(4,1) not null default 0,
-  ask_amount     bigint not null,
-  ask_percent    numeric(4,1) not null,
-  rival_idx      int,                                -- "concorrente no tanque"
-  logo_color text not null, logo_seed int not null,
-  -- escondido: nunca entra na projeção do estado
-  h_profile      text not null check (h_profile in ('pe_no_chao','sonhador','teimoso','desesperado','vendedor')),
-  h_fair_multiple numeric(5,2) not null,
-  h_fair_equity  bigint not null,                    -- valor justo dos sócios no pitch
-  h_floor        bigint not null,                    -- piso do fundador (pré-aporte)
-  h_inflation    numeric(4,3) not null default 0,    -- quanto o Vendedor inflou os números
-  h_issue        text,                               -- problema que só a due diligence mostra
-  -- situação
-  status         text not null default 'pending'
-                 check (status in ('pending','funded','unsold','bankrupt','acquired')),
-  exit_year      int,
-  exit_equity_value bigint,
-  primary key (room_id, idx)
-);
-
--- Uma linha por empresa e ano. Ano 0 é a ficha do pitch.
--- kind = 'declarado' só existe no ano 0 de quem inflou os números; é o que a mesa vê.
-create table company_financials (
-  room_id      uuid not null,
-  company_idx  int  not null,
-  year         int  not null check (year between 0 and 4),
-  kind         text not null default 'real' check (kind in ('real', 'declarado')),
-  revenue      bigint not null,
-  cogs         bigint not null,                      -- custo do produto ou serviço
-  opex         bigint not null,                      -- despesas operacionais
-  ebitda       bigint not null,
-  interest     bigint not null default 0,
-  royalties    bigint not null default 0,
-  tax          bigint not null default 0,
-  net_income   bigint not null,
-  working_capital_delta bigint not null default 0,
-  dividends    bigint not null default 0,
-  cash         bigint not null,                      -- pode ficar negativo antes do socorro
-  inventory    bigint not null default 0,
-  receivables  bigint not null default 0,
-  debt         bigint not null default 0,
-  growth_pct   numeric(5,1),
-  multiple     numeric(5,2),                         -- múltiplo de mercado aplicado no ano
-  equity_value bigint,                               -- valor dos sócios no fim do ano
-  event        text,
-  event_text   text,
-  unit         jsonb,                                -- preço, custo unitário, CAC, LTV, concentração
-  primary key (room_id, company_idx, year, kind),
-  foreign key (room_id, company_idx) references companies(room_id, idx) on delete cascade
-);
-
-create table room_years (
-  room_id    uuid not null references rooms(id) on delete cascade,
-  year       int  not null check (year between 1 and 4),
-  scenario   text not null check (scenario in ('estavel','juros_alta','juros_baixa','recessao','onda')),
-  hot_segment text,
-  idle_rate  numeric(4,3) not null,                  -- rendimento do dinheiro parado
-  primary key (room_id, year)
-);
-
-create table questions (
-  id          bigserial primary key,
-  room_id     uuid not null references rooms(id) on delete cascade,
-  company_idx int  not null,
-  player_id   uuid not null references players(id) on delete cascade,
-  topic       text not null check (topic in ('vendas','custos','clientes','caixa','protecao','time','uso','socios')),
-  answer      jsonb not null,                        -- números e um texto curto
-  asked_at    timestamptz not null default now(),
-  unique (room_id, company_idx, topic)               -- cada tema é respondido uma vez por empresa
-);
-
-create table offers (
-  room_id      uuid not null references rooms(id) on delete cascade,
-  company_idx  int  not null,
-  round        int  not null check (round between 0 and 3),   -- 0 = oferta relâmpago
-  player_id    uuid not null references players(id) on delete cascade,
-  action       text not null check (action in ('offer', 'wait', 'out')),
-  kind         text check (kind in ('participacao','royalty','emprestimo','misto')),
-  amount       bigint  check (amount >= 0),
-  equity_pct   numeric(4,1) check (equity_pct between 0 and 80),
-  royalty_pct  numeric(4,1) check (royalty_pct between 0 and 15),
-  royalty_cap  bigint,
-  interest_pct numeric(4,1) check (interest_pct between 0 and 40),
-  partner_id   uuid references players(id),          -- oferta em dupla
-  partner_ok   boolean,
-  score        numeric(6,3),                         -- nota dada pelo fundador; escondida
-  updated_at   timestamptz not null default now(),
-  primary key (room_id, company_idx, round, player_id)
-);
-
-create table deals (
-  id            uuid primary key default gen_random_uuid(),
-  room_id       uuid not null references rooms(id) on delete cascade,
-  company_idx   int  not null,
-  player_id     uuid not null references players(id) on delete cascade,
-  kind          text not null check (kind in ('participacao','royalty','emprestimo','misto')),
-  origin        text not null check (origin in ('palco','socorro','aporte')),
-  amount        bigint not null,
-  equity_pct    numeric(5,2) not null default 0,     -- muda com diluição e venda
-  royalty_pct   numeric(4,1) not null default 0,
-  royalty_cap   bigint,
-  royalty_paid  bigint not null default 0,
-  interest_pct  numeric(4,1) not null default 0,
-  principal_due bigint not null default 0,
-  senior        boolean not null default false,      -- empréstimo de socorro tem prioridade
-  year_made     int not null,
-  status        text not null default 'agreed'
-                check (status in ('agreed','confirmed','cancelled','sold','exited','written_off')),
-  diligence     jsonb,                               -- relatório; só o dono do acordo vê
-  foreign key (room_id, company_idx) references companies(room_id, idx) on delete cascade
-);
-create index deals_room_idx on deals (room_id, company_idx);
-
-create table partner_actions (
-  room_id     uuid not null references rooms(id) on delete cascade,
-  year        int  not null,
-  player_id   uuid not null references players(id) on delete cascade,
-  action      text not null check (action in ('abrir_portas','eficiencia','aportar','vender','nenhuma')),
-  company_idx int,
-  amount      bigint,
-  primary key (room_id, year, player_id)
-);
-
--- Livro-caixa do jogador. Valor positivo entra, negativo sai.
-create table ledger (
-  id          bigserial primary key,
-  room_id     uuid not null references rooms(id) on delete cascade,
-  player_id   uuid not null references players(id) on delete cascade,
-  year        int  not null,
-  company_idx int,
-  deal_id     uuid references deals(id) on delete set null,
-  kind        text not null check (kind in ('capital_inicial','aporte','devolucao','dividendo','royalty','juros',
-                                            'principal','venda','aquisicao','liquidacao','rendimento')),
-  amount      bigint not null,
-  created_at  timestamptz not null default now()
-);
-create index ledger_player_idx on ledger (room_id, player_id);
-
-create table feed (
-  id bigserial primary key,
-  room_id uuid not null references rooms(id) on delete cascade,
-  created_at timestamptz not null default now(),
-  kind text not null, text text not null
-);
-create index feed_room_idx on feed (room_id, id);
-```
-
-### Decisões do modelo
-
-- **A empresa tem uma linha financeira por ano.** A tela de carteira e os quadros de atualização leem o histórico sem recalcular nada.
-- **`deals` separa o acordo da oferta.** Uma oferta é uma intenção numa rodada. Um acordo é um contrato que gera pagamentos por anos, muda com diluição e termina em venda, saída ou perda.
-- **`ledger` é a fonte da verdade do dinheiro.** `players.cash` é só um total guardado para leitura rápida. O "dinheiro realizado" da tela final é a soma do ledger, e um teste garante que os dois sempre batem.
-- **O token do jogador é guardado como hash.** Um vazamento do banco não entrega sessões.
-- **As colunas escondidas têm prefixo `h_`.** Isso facilita revisar a projeção e escrever um teste que proíbe esses nomes no JSON de saída.
-- **`rng_seed` permite reproduzir uma partida inteira** ao investigar um bug ou uma reclamação de balanceamento.
-- Não há schema escondido, `SECURITY DEFINER` nem `room_signals`. O navegador não fala com o banco, e o aviso de mudança é o WebSocket.
-
-### Invariantes
-
-Verificadas por testes, não pelo banco:
-
-1. `players.cash` = soma de `ledger.amount` do jogador, e nunca é negativo.
-2. Participação dos Sharks + `prior_investor_pct` ≤ 100% em toda empresa.
-3. `royalty_paid` ≤ `royalty_cap`.
-4. Em cada ano: caixa final = caixa inicial + aportes + EBITDA − juros − royalties − imposto − capital de giro − dividendos.
-5. O que a empresa paga em dividendos, royalties e juros aos Sharks aparece no ledger com o mesmo valor.
-
-### Concorrência
-
-Toda ação começa com `SELECT ... FROM rooms WHERE id = $1 FOR UPDATE`. Ações da mesma sala ficam em fila; salas diferentes rodam em paralelo. Nível de isolamento: `READ COMMITTED` (padrão), suficiente por causa da trava.
-
-## 6. Backend
-
-### 6.1 Pacote `game` (regras puras)
-
-Regra de ouro: **nada em `game` importa `database/sql`, `net/http` ou chama `time.Now()` e `math/rand` diretamente.** O relógio e o acaso chegam por parâmetro.
+As funções alteram o `State` recebido:
 
 ```go
-type Rand interface {
-    Float64() float64          // [0, 1)
-    IntN(n int) int
-}
-
 type State struct {
-    Room      Room
-    Years     []YearScenario
-    Players   []Player
-    Companies []Company        // cada uma com []Financials, um por ano
-    Questions []Question
-    Offers    []Offer
-    Deals     []Deal
-    Actions   []PartnerAction
+    Room      Room          // inclui Game: rodada, reação do fundador, contraproposta, resultado
+    Players   []*Player
+    Companies []*Company    // cada uma com Pub (ficha pública) e Hidden (o que só o servidor sabe)
+    Questions []*Question
+    Offers    []*Offer
+    Feed, NewFeed []FeedItem
 }
-
-// Toda ação recebe o estado e devolve o novo estado e o que aconteceu.
-type Result struct {
-    State  State
-    Feed   []FeedEvent      // mensagens para a mesa
-    Ledger []LedgerEntry    // movimentações de dinheiro dos jogadores
-}
-
-func AskQuestion(s State, player uuid.UUID, topic string, now time.Time) (Result, error)
-func FlashOffer(s State, player uuid.UUID, terms Terms, now time.Time, r Rand) (Result, error)
-func PlaceOffer(s State, player uuid.UUID, o OfferInput, now time.Time) (Result, error)
-func AnswerJoint(s State, player uuid.UUID, accept bool, now time.Time) (Result, error)
-func DecideDiligence(s State, player uuid.UUID, deal uuid.UUID, d Decision, now time.Time) (Result, error)
-func ChooseAction(s State, player uuid.UUID, a ActionInput, now time.Time) (Result, error)
-func AnswerRescue(s State, player uuid.UUID, in RescueInput, now time.Time) (Result, error)
-
-func Advance(s State, now time.Time, r Rand) Result        // prazo vencido ou todos prontos
-func BotsAct(s State, now time.Time, r Rand) (Result, bool)
-func View(s State, viewer uuid.UUID, now time.Time) ClientState   // projeção sem segredos
 ```
 
-Funções internas que concentram as regras financeiras, todas puras e testáveis sozinhas:
+Ações dos jogadores:
 
-| Função | O que faz | Seção do GAMEPLAY-V2 |
+| Função | O que faz |
+|---|---|
+| `NewRoom`, `Join`, `Rejoin`, `Leave`, `Kick`, `Close` | Sala e presença |
+| `SetReady`, `UpdateRoom`, `AddBot`, `RemoveBot`, `Start`, `PlayAgain` | Lobby |
+| `Choose` | Especialidade e estilo do Shark |
+| `Ack` | Confirma pitch, veredito ou carteiras |
+| `AskQuestion`, `PassQuestions` | Perguntas |
+| `PlaceOffer` | Jogada da rodada: ofertar, manter, esperar ou sair. Também a oferta exclusiva |
+| `RespondCounter` | Aceita ou recusa a contraproposta final |
+
+Funções que o servidor chama sozinho:
+
+| Função | O que faz |
+|---|---|
+| `MaybeAdvance` | Deixa os bots agirem e avança as fases vencidas, em laço de até 16 passos |
+| `FixLeader` | Passa a liderança adiante se o líder sumiu |
+| `View` | Monta o estado visível para um jogador |
+
+Onde está cada regra:
+
+| Regra | Arquivo | Função central |
 |---|---|---|
-| `GenCompany(seg, stage, capital, r)` | Monta a ficha do ano 0, o fundador e o momento | 3 |
-| `FairEquity(fin, seg, scenario)` | Múltiplo × receita ou EBITDA, menos dívida líquida | 4.2 |
-| `Floor(fair, profile, runway)` | Piso do fundador | 4.3 |
-| `ScoreOffer(offer, company, shark)` | Nota de uma oferta | 7.2 |
-| `ResolveRound(s, r)` | Aceita, faz contraproposta ou recusa | 7.1 |
-| `Diligence(company, deal)` | Relatório e opções do Shark | 8 |
-| `StepYear(company, deals, actions, scenario, r)` | DRE, caixa, dividendos, royalties e juros de um ano | 9.2 |
-| `Rescue(company, answers)` | Aporte com desconto, diluição ou falência | 9.3 |
-| `Liquidate(company, deals)` | Ordem de pagamento na falência | 9.3 |
-| `FinalWorth(player, s)` | Patrimônio final, realizado e no papel | 10 |
+| Múltiplos por segmento e valor dos sócios | `company.go` | `revMultiple`, `enterpriseValue`, `equityValue` |
+| Geração da empresa, do pedido e do piso | `company.go` | `genCompany` |
+| Resposta, pista de afinidade e reviravolta | `questions.go` | `ask`, `twistFor`, `applyTwist` |
+| Score e contraproposta | `score.go` | `valueFactor`, `personalAffinity`, `nicheAffinity`, `counterTerms` |
+| Fim de rodada | `phases.go` | `resolveRound` |
+| Um ano de uma empresa | `sim.go` | `stepYear` |
+| Resultado final | `sim.go` | `runSimulation` |
+| Lance e perguntas dos bots | `bots.go` | `botRead`, `botTerms`, `botQuestion`, `botBid` |
 
-`StepYear` é o coração da v2. Ele recebe a ficha do ano anterior e devolve a do ano seguinte com as movimentações de caixa de cada Shark. Não lê nada além dos parâmetros, o que permite testar centenas de cenários por segundo.
+Erros de regra são do tipo `game.Error`, com um código estável para o frontend e uma mensagem em português para o jogador.
 
-Todos os números de calibragem (faixas de múltiplo, penalidades, descontos) ficam em uma única estrutura `Tuning` em `settings.go`. Ajustar o balanceamento não exige procurar constantes pelo código.
-
-O que se aproveita do SQL da v0.3:
-
-| Função SQL | Destino em Go | Situação |
-|---|---|---|
-| `clean_settings`, `default_settings` | `settings.go` | Portada, com campos novos |
-| `gen_company`, `gen_companies` | `company.go` | Nomes, cidades e produtos aproveitados; números refeitos |
-| `question_text`, `question_answer` | `questions.go` | Substituída: temas com respostas numéricas |
-| `resolve_auction`, `close_deal`, `no_deal` | `negotiation.go`, `deals.go` | Substituída |
-| `run_simulation` | `year.go`, `rescue.go` | Substituída: lista de eventos aproveitada |
-| `advance`, `all_done`, `maybe_advance`, `set_phase` | `phases.go` | Portada, com fases novas |
-| `bot_value`, `bots_act` | `bots.go` | Substituída |
-| `state_json` | `view.go` | Portada, com regras novas de visibilidade |
-| `auth`, `fix_leader`, `clean_nick`, `new_code` | `service/` | Portada sem mudança |
-
-### 6.2 Máquina de fases
+## 5. Máquina de fases
 
 ```
-lobby ─start─▶ specialty ─▶ ┌──────────────── TEMPORADA ────────────────┐
-                            │ pitch ─▶ questions ─▶ negotiation ─▶ verdict│  repete por empresa
-                            │   │          │         ▲      │            │
-                            │   └─ relâmpago aceita ─┼──────┼──▶ verdict │
-                            │                        └──────┘ (até 3 rodadas)
-                            └────────────────────┬───────────────────────┘
-                                                 ▼
-                                             diligence
-                                                 ▼
-                                          partner_action ─▶ (calcula o ano) ─▶ rescue? ─▶ year_report
-                                                 ▲                                            │
-                                                 │ ainda há ano a simular sem novos pitches   │
-                                                 └────────────────────────────────────────────┤
-                                                        próxima temporada ◀───────────────────┤
-                                                                results ◀─────────────────────┘
+lobby ─▶ specialty ─▶ ┌─ pitch ─▶ questions ─┬─────────────▶ auction ⟲ ─┬─▶ verdict ─┐
+                      │                      └▶ exclusive ─┬▶ auction   └▶ counter ──┤
+                      │                                    └▶ verdict                │
+                      └───────────────── próxima empresa ◀───────────────────────────┘
+                                                              │ (última empresa)
+                                                              ▼
+                                           portfolio ─▶ simulation ─▶ results ─▶ lobby (jogar de novo)
 ```
 
 | Fase | Duração | Avança antes se | Ao sair |
 |---|---|---|---|
-| `specialty` | 45 s | Todos escolheram | Gera as empresas da partida e sorteia os cenários |
-| `pitch` | configurável | Todos os online confirmaram | — |
-| `questions` | configurável | Todos os online confirmaram que terminaram | — |
-| `negotiation` | 30, 20 e 15 s nas rodadas 1, 2 e 3 | Todos os online agiram | `ResolveRound`: acordo, nova rodada ou sem acordo |
-| `verdict` | 10 s | Todos os online confirmaram | Próxima empresa ou `diligence` |
-| `diligence` | 30 s | Todos com acordo pendente decidiram | Confirma os acordos sem resposta |
-| `partner_action` | 20 s | Todos os online escolheram | `StepYear` em todas as empresas |
-| `rescue` | 20 s | Todos os sócios das empresas sem caixa responderam | `Rescue` ou `Liquidate` |
-| `year_report` | 20 s | Todos os online confirmaram | Próxima temporada, novo ano ou `results` |
+| `specialty` | 45 s | Todos têm especialidade e estilo | Sorteia o que faltou, distribui as fichas e gera as empresas |
+| `pitch` | configurável (30 s) | Todos os online confirmaram | — |
+| `questions` | configurável (40 s) | Todos os online encerraram, ou "chega de perguntas" | Vai para `exclusive` se houve "quero ouvir você primeiro" |
+| `exclusive` | 20 s | O Shark escolhido ofertou ou abriu mão | Negócio fechado ou negociação normal |
+| `auction` | 30 s, depois 20 s e 15 s | Todos os online jogaram na rodada | `resolveRound`: negócio, nova rodada, contraproposta final ou sem acordo |
+| `counter` | 20 s | O Shark respondeu | Negócio, próximo da fila ou sem acordo |
+| `verdict` | 10 s | Todos os online confirmaram | Próxima empresa ou `portfolio` |
+| `portfolio` | 45 s | Todos os online confirmaram | Calcula os 4 anos e o resultado |
+| `simulation` | 16, 30 ou 48 s | Nunca | — |
 | `results` | sem limite | Líder pede "jogar de novo" | — |
 
-Regras da máquina:
+O número de rodadas de `auction` é por empresa (`rounds`, de 1 a 3) e muda com as reviravoltas das perguntas.
 
-- `rescue` só acontece se alguma empresa com Shark sócio ou credor terminou o ano com caixa negativo.
-- `diligence` é pulada se não houve acordo na temporada.
-- Na primeira temporada não há carteira, então `partner_action` é pulada e o ano é calculado direto.
-- A oferta relâmpago não é uma fase. É uma ação aceita durante `pitch` e `questions` que, se o fundador aceitar, leva direto a `verdict`.
-- O número de temporadas vem do número de empresas (3 por temporada, a última com o resto). São sempre 4 anos: um depois de cada temporada e os restantes em sequência no fim.
+Quem está offline não trava a mesa: as fases que esperam confirmação ignoram quem não dá sinal há 20 segundos.
 
-### 6.3 Agendador
+## 6. Banco de dados
 
-Substitui o "cliente pede `get_state` quando o prazo vence".
+O estado de uma sala é pequeno (até 5 jogadores e 12 empresas) e é sempre lido e gravado inteiro. Por isso o esquema usa colunas tipadas para o que o servidor consulta e JSONB para o resto.
 
-- Um laço acorda a cada 500 ms e busca salas com `phase_deadline <= now()` ou com bots que têm ação pendente.
-- Para cada sala, abre a transação com a trava e chama `BotsAct` e `Advance` em laço, até não haver mais nada a fazer (limite de 16 iterações, como hoje).
-- Depois de confirmar, pede ao hub para enviar o estado.
-- Uma tarefa diária apaga salas sem atividade há mais de 24 horas. Isso resolve a "limpeza automática" pendente no `PROGRESS.md`.
+| Tabela | Chave | Colunas tipadas | JSONB |
+|---|---|---|---|
+| `rooms` | `id` | código, nome, visibilidade, vagas, `status`, líder, empresa atual, sequência e prazo da fase | `settings`; `game` (rodada, reação do fundador, contraproposta e fila, veredito, resultado) |
+| `players` | `id` | sala, hash do token, apelido, avatar, assento, especialidade, estilo, reputação, fichas, caixa, dados de bot, presença | — |
+| `companies` | `room_id, idx` | situação, vencedor, valor e participação do negócio | `pub` (ficha pública), `hidden` (o que só o servidor sabe), `sim` (os 4 anos) |
+| `questions` | `room_id, seq` | — | `data` (tema, tom, resposta, reviravolta) |
+| `offers` | `room_id, seq` | — | `data` (termos atuais e termos já revelados à mesa) |
+| `feed` | `id` | sala, hora, tipo, texto | — |
 
-Com uma única instância do servidor isso basta. Para rodar várias instâncias, o laço usa `FOR UPDATE SKIP LOCKED` e o hub passa a se avisar por `LISTEN/NOTIFY`.
+Detalhes que importam:
 
-### 6.4 Autenticação e sessão
+- **`companies.hidden`** guarda perfil do fundador, valor justo, piso, números reais, humor do dia, afinidades e ofendidos. O tipo Go correspondente (`CompanyHidden`) não é lido por `view.go` nem por `bots.go`; um teste falha se for.
+- **O token de sessão é guardado como hash SHA-256.** Um vazamento do banco não entrega sessões.
+- **`last_seen` é gravado com `greatest(...)`.** O WebSocket marca presença sem travar a sala, e uma gravação da sala não pode voltar esse valor.
+- **As restrições (`CHECK`) são rede de segurança**, não regra: caixa e fichas nunca negativos, reputação entre 1 e 5, `status` dentro da lista.
+- **Gravar a sala** atualiza `rooms`, faz upsert dos jogadores e substitui empresas, perguntas e ofertas. É simples e barato nesse tamanho.
 
-Continua sem cadastro.
+Há uma única migração, `0001_init.sql`. Ela foi reescrita para a v2, sem preservar dados antigos, porque o fork nunca teve ambiente publicado. A partir do primeiro deploy, toda mudança de esquema precisa ser um arquivo novo.
 
-- Ao criar ou entrar em uma sala, o servidor gera um token aleatório de 32 bytes, guarda o hash e devolve o token uma única vez.
-- O cliente guarda o token (`sessionStorage` e `localStorage`, como hoje) e envia em `Authorization: Bearer <token>`.
-- O token identifica jogador e sala. O `{id}` da rota precisa bater com a sala do token.
-- Presença: o WebSocket aberto e seus pings atualizam `last_seen`. As janelas continuam as mesmas (20 s para online, 45 s para trocar o líder).
+## 7. Serviço, agendador e tempo real
 
-### 6.5 API REST
+### Serviço (`internal/service`)
 
-Base: `/api`. Corpo e resposta em JSON. Toda ação de jogo devolve `200` com o estado projetado (`ClientState`).
+- `Create` e `Join` criam a sessão: geram um token de 32 bytes, guardam o hash e devolvem o token uma única vez.
+- `Act` executa uma ação autenticada: trava, confere a sessão, roda a regra, roda `FixLeader` e `MaybeAdvance`, grava e avisa.
+- `State` devolve o estado e marca presença. Só grava se algo mudou.
+- `Tick` é o que o agendador chama.
 
-**Sala e lobby**
+### Agendador (`internal/scheduler`)
+
+| Laço | Intervalo | O que procura |
+|---|---|---|
+| Rápido | 500 ms | Salas com prazo vencido e salas em partida com bots |
+| Lento | 5 s | Salas com alguém presente nos últimos 2 minutos (líder que sumiu, jogador que caiu) |
+| Limpeza | 1 h | Salas sem atividade há mais de `ROOM_TTL_HOURS` |
+
+A partida anda mesmo sem ninguém com a página aberta. Os bots esperam de 2 a 4 segundos depois do início de cada fase e fazem uma pergunta por vez, para a mesa conseguir ler.
+
+### Tempo real (`internal/realtime`)
+
+- `GET /api/rooms/{id}/ws`. A primeira mensagem do cliente precisa ser `{"type":"auth","token":"…"}`, em até 5 segundos. O token não vai na URL para não aparecer em logs.
+- O servidor envia `{"type":"state","state":{…}}` com o **estado inteiro** a cada mudança. Ele tem poucos KB, e isso elimina erros de sincronização.
+- Enquanto a conexão está aberta, o servidor marca presença a cada 8 segundos.
+- O cliente reconecta com espera crescente (1, 2, 4... até 15 s) e, enquanto isso, busca o estado a cada 3 segundos.
+
+O hub vive na memória de um processo. Com uma instância do servidor isso basta.
+
+## 8. API REST
+
+Base `/api`. Ações de jogo exigem `Authorization: Bearer <token>` e devolvem o estado visto pelo jogador.
 
 | Método e rota | Quem pode | Corpo |
 |---|---|---|
@@ -526,303 +223,144 @@ Base: `/api`. Corpo e resposta em JSON. Toda ação de jogo devolve `200` com o 
 | `POST /rooms` | Qualquer um | `nickname, avatar, name, is_public, max_players, settings` |
 | `POST /rooms/join` | Qualquer um | `code, nickname, avatar, token?` |
 | `GET /rooms/{id}/state` | Jogador | — |
-| `POST /rooms/{id}/ready` | Jogador, no lobby | `ready` |
+| `GET /rooms/{id}/ws` | Jogador | WebSocket |
 | `PATCH /rooms/{id}` | Líder, no lobby | `name, is_public, max_players, settings` |
+| `POST /rooms/{id}/ready` | Jogador, no lobby | `ready` |
 | `POST /rooms/{id}/kick` | Líder, no lobby | `player_id` |
-| `POST /rooms/{id}/bots` | Líder, no lobby | — |
+| `POST /rooms/{id}/bots` | Líder, no lobby | `level`: `facil`, `medio` ou `dificil` |
 | `DELETE /rooms/{id}/bots/{playerId}` | Líder, no lobby | — |
-| `POST /rooms/{id}/start` | Líder, 4+ jogadores | — |
+| `POST /rooms/{id}/start` | Líder, com 4 ou mais jogadores | — |
+| `POST /rooms/{id}/specialty` | Jogador | `specialty` e/ou `style` |
+| `POST /rooms/{id}/ack` | Jogador | `seq` |
+| `POST /rooms/{id}/question` | Jogador | `theme, tone` |
+| `POST /rooms/{id}/questions/done` | Jogador | — |
+| `POST /rooms/{id}/offer` | Jogador | `action` (`offer`, `keep`, `wait`, `out`), `amount, percent` |
+| `POST /rooms/{id}/counter` | Quem recebeu a contraproposta final | `accept` |
 | `POST /rooms/{id}/play-again` | Líder, no resultado | — |
 | `POST /rooms/{id}/leave` | Jogador | — |
 | `POST /rooms/{id}/close` | Líder | — |
+| `GET /healthz` | Qualquer um | — |
 
-**Partida**
+`settings`: `capital` (100 mil a 100 milhões), `companies` (6 a 12), `pitch_time`, `question_time`, `auction_time` (tempo da primeira rodada) e `sim_speed`. Valores fora do intervalo são ajustados no servidor.
 
-| Método e rota | Fase | Corpo |
-|---|---|---|
-| `POST /rooms/{id}/specialty` | `specialty` | `specialty` |
-| `POST /rooms/{id}/ack` | Fases com confirmação | `phase_seq` |
-| `POST /rooms/{id}/question` | `questions` | `topic` |
-| `POST /rooms/{id}/flash-offer` | `pitch`, `questions` | Termos da oferta (abaixo) |
-| `POST /rooms/{id}/offer` | `negotiation` | `action` (`offer`, `wait`, `out`), termos e `partner_id?` |
-| `POST /rooms/{id}/joint` | `negotiation` | `accept` (resposta ao convite de dupla) |
-| `POST /rooms/{id}/diligence` | `diligence` | `deal_id, decision` (`confirm`, `renegotiate`, `withdraw`) |
-| `POST /rooms/{id}/partner-action` | `partner_action` | `action, company_idx?, amount?` |
-| `POST /rooms/{id}/rescue` | `rescue` | `company_idx, decision` (`equity`, `loan`, `none`), `amount?` |
-| `GET /healthz` | — | — |
+Erros: `{"error":{"code":"…","message":"…"}}`.
 
-Termos de uma oferta:
+| HTTP | Códigos |
+|---|---|
+| 400 | `invalid_input` |
+| 401 | `invalid_session` |
+| 403 | `not_leader`, `kicked` |
+| 404 | `room_not_found` |
+| 409 | `wrong_phase`, `not_your_turn`, `room_full`, `room_closed`, `nickname_taken`, `specialty_taken`, `game_started`, `not_enough_players`, `insufficient_cash`, `no_tokens`, `topic_asked`, `already_out` |
+| 500 | `internal` (sem detalhes; o erro vai para o log) |
 
-```json
-{
-  "kind": "misto",
-  "amount": 300000,
-  "equity_pct": 12.0,
-  "royalty_pct": 3.0,
-  "royalty_cap": 450000,
-  "interest_pct": 0
-}
-```
+Ainda não há limite de requisições. O corpo é limitado a 16 KB.
 
-O servidor valida os termos conforme o tipo: participação exige `equity_pct`; royalty exige `royalty_pct` e `royalty_cap`; empréstimo exige `interest_pct`. Os campos que não pertencem ao tipo devem ser zero.
+## 9. O que cada jogador vê
 
-Resposta de `POST /rooms` e `POST /rooms/join`:
-
-```json
-{ "room_id": "…", "code": "K7M2QP", "player_id": "…", "token": "…", "reconnected": false }
-```
-
-Em relação à v0.3: `place_offer` ganhou termos e ações, `respond_counter` deixou de existir (a resposta à contraproposta é a oferta da rodada seguinte), e `flash-offer`, `joint`, `diligence`, `partner-action` e `rescue` são novas.
-
-#### Erros
-
-```json
-{ "error": { "code": "not_your_turn", "message": "Não é a sua vez." } }
-```
-
-| HTTP | `code` | Quando |
-|---|---|---|
-| 400 | `invalid_input` | Apelido curto, termos incompatíveis com o tipo de acordo, valor abaixo de R$ 1.000 |
-| 401 | `invalid_session` | Token ausente, inválido ou de outra sala |
-| 403 | `not_leader`, `kicked` | Ação restrita ao líder; jogador expulso |
-| 404 | `room_not_found`, `deal_not_found` | Sala ou acordo inexistente |
-| 409 | `wrong_phase`, `room_full`, `nickname_taken`, `specialty_taken`, `game_started` | Conflito com o estado da sala |
-| 409 | `insufficient_cash`, `no_tokens`, `topic_asked`, `already_out`, `flash_used`, `not_a_partner`, `deal_not_allowed` | Conflito com as regras da partida |
-| 429 | `rate_limited` | Excesso de requisições |
-
-`deal_not_allowed` cobre as recusas automáticas: royalty ou empréstimo para empresa no estágio Ideia, e participação total acima de 49%.
-
-O `code` é estável e serve ao frontend. A `message` é o texto em português mostrado ao jogador.
-
-### 6.6 WebSocket
-
-`GET /api/rooms/{id}/ws`. O token vai na primeira mensagem, não na URL, para não aparecer em logs.
-
-| Direção | Mensagem | Conteúdo |
-|---|---|---|
-| Cliente → servidor | `{"type":"auth","token":"…"}` | Primeira mensagem obrigatória, em até 5 s |
-| Servidor → cliente | `{"type":"state","state":{…}}` | Estado completo projetado, a cada mudança |
-| Servidor → cliente | `{"type":"kicked"}` | O jogador foi expulso |
-| Servidor → cliente | `{"type":"closed"}` | A sala foi encerrada |
-| Ambos | ping e pong do protocolo | A cada 10 s; atualiza a presença |
-
-O servidor envia o **estado inteiro** a cada mudança, como hoje. Ele é pequeno (poucos KB) e isso elimina erros de sincronização. Diferenças incrementais só valem a pena se virar gargalo.
-
-O cliente reconecta com espera crescente (1 s, 2 s, 4 s, até 15 s). Enquanto estiver desconectado, faz `GET /state` a cada 3 s como reserva.
-
-### 6.7 Projeção do estado (`ClientState`)
-
-`view.go` monta o que cada jogador pode ver. É o ponto mais sensível do servidor: um campo a mais aqui é uma trapaça possível.
-
-```ts
-interface ClientState {
-  server_now: string
-  me: string
-  room: Room                    // fase, temporada, ano, rodada, prazo, reação do fundador
-  years: YearScenario[]         // cenários já revelados
-  players: Player[]             // caixa, fichas de pergunta, relâmpago usado, online
-  companies: Company[]          // ficha pública, com financials[] dos anos já simulados
-  questions: Question[]
-  offers: Offer[]               // da empresa no palco
-  deals: Deal[]                 // todos os acordos, com termos públicos
-  my_diligence: Report[]        // só os relatórios do próprio jogador
-  my_action: PartnerAction | null
-  rescue: RescueCall[]          // empresas que pedem socorro a este jogador
-  ranking: Worth[] | null       // só em results
-  feed: FeedItem[]
-}
-```
-
-Regras de visibilidade, verificadas por teste:
+`view.go` é o ponto mais sensível do servidor: um campo a mais ali é uma trapaça possível.
 
 | Dado | Visível quando |
 |---|---|
-| Colunas `h_*` das empresas e `score` das ofertas | **Nunca** |
-| Empresas de temporadas futuras | Nunca antes do pitch delas |
-| Ficha do ano 0 | A versão `declarado`, se existir; senão a `real` |
-| Ficha `real` do ano 0 de quem inflou os números | Só para o Shark do acordo, dentro do relatório de due diligence |
-| Fichas dos anos 1 a 4 | Sempre reais, a partir do `year_report` de cada ano |
-| Ofertas da rodada em andamento | Só a própria. Os outros veem apenas quem já agiu |
-| Ofertas de rodadas encerradas | Todos, com os termos. No modo de propostas secretas, só a própria e a vencedora |
-| Convite de oferta em dupla | Só quem convidou e quem foi convidado, até a resposta |
-| Relatório de due diligence | Só o dono do acordo. Os outros veem o desfecho: confirmado, renegociado ou cancelado |
-| Ação de sócio do ano | Só a própria até o ano ser calculado; depois, todos |
-| Chamada de socorro | Só sócios e credores da empresa |
-| Ledger | Cada um vê o seu. Os outros veem só o caixa total |
-| Cenário econômico | A partir do `year_report` do ano |
-| Tokens dos jogadores | Nunca |
+| Perfil do fundador, valor justo, piso, números reais, humor, afinidades, ofendidos | **Nunca** |
+| Fila de contrapropostas (quem é consultado se o primeiro recusar) | **Nunca** |
+| Nível de afinidade de uma resposta | Nunca como dado; só pelo texto da resposta |
+| Empresas que ainda não se apresentaram | A partir da fase de carteiras |
+| Números corrigidos de quem inflou as vendas | Depois da reviravolta "máscara caiu", para todos |
+| A própria oferta | Sempre |
+| Oferta de outro jogador | Só os termos já revelados no fim de uma rodada. Durante a rodada, só se ele já jogou |
+| Valuation mínimo de uma proposta de fora | Depois da reviravolta "outra proposta na mesa" |
+| Simulação e resultado | Só em `simulation` e `results` |
+| Token de qualquer jogador | Nunca |
 | Feed | Últimas 40 mensagens |
 
-`server_now` continua no estado, para o cliente corrigir a diferença de relógio nas contagens regressivas.
+Cálculos derivados (margens, múltiplo pedido, selo de preço, valor antes e depois do aporte, fôlego) são feitos no servidor e vão prontos na ficha. O frontend só os desenha.
 
-Os indicadores derivados (margens, múltiplo pedido, pré e pós-aporte, fôlego de caixa) são calculados **no servidor** e enviados prontos. Assim todos os jogadores veem o mesmo número e a conta não fica duplicada no frontend.
+Os bots não têm acesso privilegiado: `bots.go` usa a ficha pública, o texto das respostas e o tom das respostas às próprias perguntas.
 
-### 6.8 Configuração
+## 10. Frontend
 
-| Variável | Exemplo | Descrição |
-|---|---|---|
-| `DATABASE_URL` | `postgres://sharks:…@db:5432/sharks` | Conexão com o Postgres |
-| `PORT` | `8080` | Porta HTTP |
-| `ALLOWED_ORIGINS` | `https://eunathhan.github.io` | Origens aceitas em CORS e no WebSocket |
-| `LOG_LEVEL` | `info` | `debug`, `info`, `warn` ou `error` |
-| `ROOM_TTL_HOURS` | `24` | Tempo até apagar salas paradas |
-
-### 6.9 Segurança
-
-- **CORS e origem do WebSocket** restritos a `ALLOWED_ORIGINS`.
-- **Limite de requisições** por IP (criar sala e entrar) e por token (ações).
-- **Limite de corpo** de 16 KB e tempo máximo por requisição.
-- **Consultas sempre parametrizadas** (o `sqlc` garante).
-- **Texto do jogador** (apelido, nome da sala) é limpo no servidor e renderizado pelo React, que já escapa HTML.
-- **Sem dados pessoais:** só apelido e avatar.
-- **O código da sala não é segredo forte** (32⁶ ≈ 1 bilhão de combinações). O limite de requisições em `/rooms/join` impede varredura.
-
-### 6.10 Observabilidade
-
-- Logs estruturados com `slog`: `room_id`, `player_id`, rota, duração e `code` de erro.
-- `GET /healthz` verifica o banco.
-- Métricas úteis: salas ativas, conexões WebSocket, duração das transações por ação e atraso do agendador.
-
-## 7. Frontend
-
-A casca do `src/` atual é reaproveitada: tela inicial, lobby, componentes de pixel art, som, sessão e o padrão `useRoom` com `act(fn, args)`. As telas de fase mudam bastante, porque as regras da v2 são outras.
-
-| Arquivo atual | O que acontece |
+| Arquivo | Papel |
 |---|---|
-| `lib/transport.ts` | Vira `lib/api.ts`: `fetch` para REST e um cliente WebSocket |
-| `lib/p2p/*` (host, client, lobby, common) | **Removido** |
-| `lib/useRoom.ts` | Mantém a interface (`state`, `act`, `busy`, `error`, `now`). Por dentro, troca sinal e polling por WebSocket. O `setTimeout` que pede avanço no prazo deixa de existir |
-| `lib/session.ts` | Igual, sem o campo `hostDb` |
-| `lib/types.ts` | Igual. Pode ser gerado a partir do Go para não divergir |
-| Dependências `@electric-sql/pglite`, `trystero`, `@supabase/supabase-js` | **Removidas.** O pacote inicial fica bem menor |
+| `lib/api.ts` | `fetch` para as ações e o cliente WebSocket. Um mapa liga o nome de cada ação à sua rota |
+| `lib/useRoom.ts` | Mantém o estado da sala: aplica o que chega pelo WebSocket e pelas respostas das ações, descarta o que chega fora de ordem e corrige a diferença de relógio para as contagens regressivas |
+| `lib/session.ts` | Sessão por aba (`sessionStorage`) e última sessão por sala (`localStorage`), para reconectar |
+| `screens/Game.tsx` | A casca da partida: cabeçalho, cronômetro, lista de Sharks, feed e a tela da fase |
+| `components/CompanyCard.tsx` | A ficha: cinco medidores, pedido, selo de preço e o extrato do ano |
+| `phases/*.tsx` | Uma tela por fase. `Auction.tsx` cuida de `exclusive`, `auction` e `counter` |
 
-Telas de fase:
+Em desenvolvimento, o Vite encaminha `/api` (inclusive o WebSocket) para `localhost:8080`. Em produção, ou o próprio servidor Go entrega o frontend (`STATIC_DIR`), ou o site fica em outro domínio e `VITE_API_URL` aponta para o servidor.
 
-| Tela | Situação | Conteúdo |
+## 11. Configuração e deploy
+
+| Variável | Padrão | Descrição |
 |---|---|---|
-| `Specialty`, `Lobby`, `Home` | Mantidas | — |
-| `Pitch` | Refeita | Ficha financeira (DRE e balanço), múltiplo pedido, pré e pós-aporte, momento de programa, botão de oferta relâmpago |
-| `Questions` | Refeita | Oito temas, fichas restantes, respostas em números |
-| `Auction` → `Negotiation` | Refeita | Construtor de oferta por tipo de acordo, calculadora de valuation, quem saiu, reação do fundador, convite de dupla |
-| `Verdict` | Ajustada | Mostra os termos do acordo |
-| `Diligence` | Nova | Relatório lado a lado (declarado e real) e as três decisões |
-| `Portfolio` + `Simulation` → `Year` | Refeita | Carteira ano a ano, ação de sócio, cenário econômico, dinheiro recebido |
-| `Rescue` | Nova | Empresa sem caixa: aportar, emprestar ou deixar quebrar |
-| `Results` | Refeita | Patrimônio final, realizado, no papel e a linha do dinheiro parado |
+| `DATABASE_URL` | `postgres://sharks:sharks@localhost:5432/sharks?sslmode=disable` | Conexão com o Postgres |
+| `PORT` | `8080` | Porta HTTP |
+| `ALLOWED_ORIGINS` | vazio (qualquer origem) | Origens aceitas em CORS e no WebSocket. **Preencha em produção** |
+| `STATIC_DIR` | vazio | Pasta do frontend compilado |
+| `ROOM_TTL_HOURS` | `24` | Horas sem atividade até uma sala ser apagada |
 
-Componentes novos e reutilizáveis: `FinancialSheet` (ficha completa ou resumida, conforme `simple_sheet`), `ValuationBox` (pré, pós e múltiplos de qualquer pedido ou oferta) e `OfferBuilder`.
+A imagem Docker tem três estágios: compila o frontend, compila o Go e monta uma imagem Alpine com o binário e os arquivos estáticos. As migrações rodam na inicialização.
 
-Variável de build: `VITE_API_URL` (por exemplo `https://api.sharks.example`). Em desenvolvimento, o Vite faz proxy de `/api` para `localhost:8080`.
+O host precisa aceitar WebSocket e manter o processo ligado. Se a plataforma suspender o servidor por inatividade, as fases vencidas avançam na primeira requisição depois da pausa.
 
-O `act` continua com nomes de ação, mapeados para rotas em um só lugar:
+Não há ambiente publicado.
 
-```ts
-const ROUTES = {
-  set_ready:        ['POST',  'ready'],
-  place_offer:      ['POST',  'offer'],
-  ask_question:     ['POST',  'question'],
-  flash_offer:      ['POST',  'flash-offer'],
-  decide_diligence: ['POST',  'diligence'],
-  partner_action:   ['POST',  'partner-action'],
-  answer_rescue:    ['POST',  'rescue'],
-  // …
-} as const
-```
+## 12. Testes
 
-## 8. Testes
+| Onde | O que cobre |
+|---|---|
+| `internal/game` (sem banco) | 200 partidas completas com um humano ao acaso e um bot de cada nível; o exemplo de score do GAMEPLAY-V2; cada reviravolta; custo das perguntas; segredos em toda fase; proibição de `bots.go` e `view.go` lerem dados escondidos |
+| `internal/httpapi` (Postgres real) | Lobby, permissões, reconexão, sessão inválida e uma partida inteira por HTTP com o WebSocket entregando todas as fases |
+| CI | Formatação, `go vet`, os dois conjuntos de teste, build do frontend e build da imagem |
 
-| Nível | O que cobre | Como |
-|---|---|---|
-| Unitário (`game`) | Valuation, nota das ofertas, um ano de empresa, socorro, falência e pontuação | `go test` com `Rand` de semente fixa. Sem banco, roda em milissegundos |
-| Tabela | Casos escritos à mão com resultado conhecido | O exemplo "Grão Natural" do GAMEPLAY-V2 vira um teste: mesmos números de entrada, mesmos de saída |
-| Propriedade | As cinco invariantes da seção 5 e a ausência de `h_` em qualquer projeção | Milhares de partidas de bots com sementes aleatórias |
-| Balanceamento | Distribuição dos resultados | Relatório, não teste que falha: taxa de falência, retorno médio por tipo de acordo e por estilo de bot, quantos Sharks ganham do dinheiro parado |
-| Integração | Transações, trava da sala, migrações, API e WebSocket | `testcontainers-go` com Postgres real |
-| Frontend | `useRoom`, construtor de oferta e ficha financeira | Vitest com servidor falso |
-| Ponta a ponta | Partida completa com 1 humano e 3 bots | Playwright |
+Invariantes verificadas em todas as partidas simuladas:
 
-Os testes da v0.3 que continuam valendo como especificação são os de sala e lobby: sala privada fora da lista, apelido repetido, sala cheia, mínimo de 4, permissões do líder, reconexão, especialidade única, transferência de liderança, bots sem acesso a dados escondidos e sala encerrada quando só sobram bots. Os de leilão e simulação são substituídos.
+1. Capital inicial = caixa que sobrou + total investido, para cada jogador.
+2. Dinheiro realizado = caixa + rendimento + dividendos + aquisições.
+3. Patrimônio final = realizado + 75% do papel.
+4. Quem não investe termina exatamente na linha do dinheiro parado.
+5. Caixa, fichas e reputação nunca saem dos limites.
+6. No máximo 3 perguntas por jogador e um tema por empresa; no máximo 2 reviravoltas; de 1 a 3 rodadas.
+7. O piso nunca passa do valuation pedido.
 
-O relatório de balanceamento é o que permite ajustar a `Tuning` com dados em vez de palpite. Sinais de problema: um tipo de acordo que sempre rende mais, falência acima de um terço das empresas financiadas, ou nenhum estilo de bot ganhando do dinheiro parado.
+O teste de partidas imprime um relatório de balanceamento (negócios por partida, falências, aquisições e patrimônio final sobre o dinheiro parado, por nível de bot). É com ele que os números de calibragem são ajustados.
 
-## 9. Desenvolvimento local
+Não há testes automáticos do frontend. As telas foram conferidas à mão no Chrome, em uma partida contra três bots.
 
-Pré-requisitos: Go, Node 24 e Docker.
-
-```bash
-docker compose up -d db
-```
-
-```bash
-cd backend && go run ./cmd/server
-```
-
-```bash
-cd frontend && npm install && npm run dev
-```
-
-O servidor aplica as migrações ao iniciar. Abra http://localhost:5173 em quatro abas, ou em uma aba com três bots.
-
-## 10. Build e deploy
-
-- **Backend:** imagem Docker em dois estágios, com binário estático em imagem mínima. As migrações vão embutidas no binário (`embed`).
-- **Frontend:** continua no GitHub Pages pelo workflow atual, agora com `VITE_API_URL`. Outra opção é o próprio binário Go servir os arquivos estáticos, o que elimina o CORS e deixa um só deploy.
-- **Banco:** Postgres gerenciado (Neon, Supabase só como banco, RDS) ou contêiner com volume e backup.
-
-Pipeline:
-
-```
-push na main
-  ├─ backend:  go vet → go test → build da imagem → deploy
-  └─ frontend: npm ci → testes → build → GitHub Pages
-```
-
-Requisitos de hospedagem: o host precisa aceitar **WebSocket** e manter o processo sempre ligado. Plataformas que suspendem o servidor por inatividade travam o agendador; nesse caso, a primeira requisição depois da pausa precisa disparar o avanço das fases vencidas.
-
-## 11. Plano de implementação
-
-A troca de arquitetura e a troca de regras são duas mudanças grandes. Fazer as duas de uma vez dificulta saber de onde vem um erro. O plano separa as duas: primeiro o servidor novo com as regras financeiras mais simples, depois as mecânicas de programa.
-
-| Etapa | Entrega | Regras do GAMEPLAY-V2 | Como validar |
-|---|---|---|---|
-| 1 | Esqueleto Go, migrações, sala e lobby, WebSocket | — | Os testes de sala e lobby da v0.3 passam contra a API |
-| 2 | Ficha financeira, valuation, `StepYear`, ledger e pontuação | Seções 3, 4, 9.2 e 10 | Teste do exemplo "Grão Natural" e as cinco invariantes |
-| 3 | Partida jogável com uma rodada de negociação, só participação, anos no fim | Parte das seções 7 e 9 | Partida de 4 bots sem cliente; partida com 4 abas |
-| 4 | Negociação em 3 rodadas, perfis de fundador, relâmpago e dupla | Seções 3.4 e 7 | Relatório de balanceamento |
-| 5 | Temporadas, ações de sócio, socorro e falência com ordem de pagamento | Seções 9.1, 9.3 e 9.5 | Invariantes e relatório |
-| 6 | Royalty, empréstimo e misto | Seção 5 | Relatório: nenhum tipo domina |
-| 7 | Due diligence, fichas de pergunta e momentos de programa | Seções 6, 8 e 11 | Teste de visibilidade do relatório |
-| 8 | Deploy e teste entre redes (celular no 4G) | — | Fecha a pendência antiga do `PROGRESS.md` |
-| 9 | Remoção do P2P, do PGlite e do SQL de regras | — | README e docs atualizados |
-
-Ao fim da etapa 3 já existe um jogo completo e mais realista que o atual. As etapas 4 a 7 são independentes entre si e podem mudar de ordem.
-
-Até a etapa 8, o site publicado continua na v0.3.
-
-## 12. Decisões e alternativas
+## 13. Decisões
 
 | Decisão | Alternativa descartada | Motivo |
 |---|---|---|
-| Regras em Go | Manter PL/pgSQL e usar Go só como gateway | Seria manter duas linguagens de regra. Go é mais fácil de testar, depurar e revisar |
-| Estado sempre no Postgres | Estado em memória, com gravação periódica | O banco permite reiniciar o servidor no meio da partida sem perder nada. A carga é baixa (poucas ações por segundo por sala) |
-| Enviar o estado inteiro | Enviar só as diferenças | O estado é pequeno e isso evita uma classe inteira de erros |
+| Regras em Go puro | Manter PL/pgSQL | Mais fácil de testar, depurar e revisar; roda milhares de partidas por segundo |
+| Carregar e gravar a sala inteira | Consultas e gravações por campo | O estado é pequeno; o código de acesso fica curto e sem estados intermediários |
+| JSONB para ficha, perguntas, ofertas e estado da partida | Colunas tipadas para tudo | Esses dados mudam de formato com as regras e nunca são consultados pelo banco |
+| Enviar o estado inteiro | Enviar só as diferenças | Evita uma classe inteira de erros de sincronização |
 | REST para ações e WebSocket só para estado | Tudo por WebSocket | Ações por HTTP têm resposta, código de erro e nova tentativa de graça |
-| Token opaco com hash no banco | JWT | Não há necessidade de validar sem banco, e o token opaco pode ser revogado na hora (expulsão) |
-| Abandonar o P2P | Compilar as regras em Go para WASM e manter o host no navegador | Duplicaria o transporte e manteria o problema do host que vê tudo |
-| Livro-caixa (`ledger`) | Só a coluna `cash` | A v2 tem sete tipos de entrada de dinheiro. Sem o histórico não dá para separar realizado de papel nem investigar um saldo errado |
-| Uma linha financeira por ano | Recalcular os anos a partir da semente | Ler é mais simples que recalcular, e o histórico sobrevive a mudanças de calibragem |
-| Indicadores calculados no servidor | Calcular no frontend | Evita duas implementações da mesma conta |
-| Ofertas simultâneas reveladas no fim da rodada | Ofertas por turno, em tempo real | Ninguém espera a vez, e a latência de cada jogador não dá vantagem |
+| Token opaco com hash no banco | JWT | Pode ser invalidado na hora (expulsão) e não exige validação sem banco |
+| Ofertas simultâneas, reveladas no fim da rodada | Ofertas ao vivo | Ninguém espera a vez e a latência não dá vantagem |
+| Relógio lido depois da trava da sala | Relógio lido no início da requisição | Garante ordem total dos estados de uma sala |
+| Sem modo P2P | Regras em WASM no navegador do criador | O host veria os dados escondidos; dois transportes para manter |
 
-## 13. Glossário
+## 14. Limitações conhecidas
 
-| Termo | Significado |
+- **Uma instância só.** O hub WebSocket vive na memória. Para escalar na horizontal, falta avisar as outras instâncias (por exemplo com `LISTEN/NOTIFY`) e usar `FOR UPDATE SKIP LOCKED` no agendador.
+- **Sem limite de requisições** por IP ou por sessão.
+- **Sem testes automáticos de frontend.**
+- **Sem semente por partida.** O acaso vem de um gerador do processo, então uma partida não pode ser reproduzida depois.
+- **Uma migração reescrita.** Bancos criados antes da v2 precisam ser recriados.
+
+## 15. O que muda quando o resto da v2 entrar
+
+| Parte que falta | Mudança na arquitetura |
 |---|---|
-| Shark | Jogador investidor |
-| Pitch | Apresentação de uma empresa |
-| Valuation pedido | Valor pedido ÷ participação oferecida |
-| Valuation efetivo | Valuation de uma oferta, com o bônus de especialista |
-| Fator de valor justo | Quanto a empresa vale de verdade em relação ao que pede |
-| Flexibilidade | Fração do valuation pedido que o empreendedor aceita |
-| Projeção | Versão do estado filtrada para um jogador |
-| `phase_seq` | Contador que aumenta a cada mudança de fase; evita confirmar a fase errada |
+| Royalty, empréstimo e misto | A oferta ganha tipo e termos. O negócio deixa de caber em `deal_amount` e `deal_percent`: vale criar uma tabela `deals`, porque passa a existir mais de um contrato por empresa e eles geram pagamentos por anos |
+| Oferta em dupla | Dois vencedores por empresa: mais um motivo para `deals` |
+| Temporadas e ações de sócio | A simulação deixa de rodar de uma vez. Novas fases (`year`, `partner_action`), e os números de cada ano passam a ser estado guardado, não só resultado |
+| Rodada de socorro e falência com ordem de pagamento | Nova fase (`rescue`) e a noção de credor |
+| Dinheiro entrando ao longo da partida (dividendos, royalties, juros) | Um livro-caixa por jogador (`ledger`), para o caixa ser sempre a soma dos lançamentos |
+| Due diligence | Nova fase, e um relatório que só o dono do acordo vê: mais uma regra em `view.go` |
+| Cenário econômico e momentos de programa | Só regras e textos; a arquitetura não muda |
+
+Nenhuma dessas mudanças mexe nos três princípios, no transporte ou no agendador.

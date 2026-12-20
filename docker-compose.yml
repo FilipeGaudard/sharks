@@ -1,0 +1,33 @@
+# Desenvolvimento:  docker compose up -d db      (só o banco)
+# Tudo junto:       docker compose up --build    (jogo em http://localhost:8080)
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: sharks
+      POSTGRES_PASSWORD: sharks
+      POSTGRES_DB: sharks
+    ports:
+      - "5432:5432"
+    volumes:
+      - sharks-db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U sharks"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+
+  app:
+    build: .
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgres://sharks:sharks@db:5432/sharks?sslmode=disable
+      # Em produção, liste as origens do site, separadas por vírgula.
+      ALLOWED_ORIGINS: ""
+    ports:
+      - "8080:8080"
+
+volumes:
+  sharks-db:

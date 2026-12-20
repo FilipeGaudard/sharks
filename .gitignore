@@ -4,3 +4,5 @@ dist
 .env.local
 *.log
 *.tsbuildinfo
+/backend/server
+/backend/sharks
