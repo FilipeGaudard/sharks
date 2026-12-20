@@ -67,6 +67,14 @@ docker compose up --build
 
 O jogo fica em http://localhost:8080. Abra em várias abas (cada aba é um jogador) ou jogue sozinho contra 3 bots.
 
+### Jogar online com amigos, sem hospedar
+
+```bash
+./scripts/jogar-online.sh
+```
+
+Sobe o jogo neste computador e abre um link público temporário (túnel da Cloudflare). Não precisa de `docker compose` nem de conta. Detalhes em [docs/DEPLOY.md](docs/DEPLOY.md).
+
 ### Desenvolvimento
 
 Pré-requisitos: Go 1.22+, Node 24 e Docker.

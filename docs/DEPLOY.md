@@ -8,7 +8,38 @@ O jogo tem três partes. O GitHub hospeda só a primeira.
 | Servidor | Programa em Go que roda as regras e o WebSocket | Um host que rode Docker e aceite WebSocket |
 | Banco | PostgreSQL | Um Postgres gerenciado |
 
-Há dois jeitos de publicar. Comece pelo primeiro: ele já deixa o jogo jogável, e o segundo só acrescenta o endereço do GitHub Pages.
+Há três jeitos de jogar online. O primeiro não custa nada e não precisa de conta; os outros dois deixam o jogo no ar sem depender do seu computador.
+
+## Jeito rápido: seu computador e um link temporário
+
+Serve para jogar com amigos numa noite, sem conta em lugar nenhum. Precisa de Docker e do [cloudflared](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/downloads/) (o programa de túnel da Cloudflare).
+
+```bash
+./scripts/jogar-online.sh
+```
+
+O script sobe o banco e o jogo em contêineres, abre um túnel e mostra um link do tipo `https://algo.trycloudflare.com`. Mande o link para os amigos.
+
+| Comando | O que faz |
+|---|---|
+| `./scripts/jogar-online.sh` | Sobe o jogo e abre o link público. Ctrl+C fecha o link |
+| `./scripts/jogar-online.sh local` | Sobe o jogo só neste computador, em http://localhost:8080 |
+| `./scripts/jogar-online.sh parar` | Desliga o jogo. As salas ficam guardadas |
+| `./scripts/jogar-online.sh apagar` | Desliga e apaga o banco |
+
+O que saber:
+
+- **Só funciona com o seu computador ligado** e com o script rodando.
+- **O link muda** toda vez que o túnel é aberto.
+- **Quem tiver o link entra no jogo.** Feche o túnel (Ctrl+C) quando terminar.
+- **É um recurso de teste da Cloudflare**, sem garantia de disponibilidade.
+- A porta do jogo só abre para o próprio computador; quem vem de fora passa pelo túnel. Para usar outra porta: `PORTA=9000 ./scripts/jogar-online.sh`.
+
+Testado em 20/12/2026: site, criação de sala e a conexão ao vivo (WebSocket) funcionaram pelo link público.
+
+## Deixar no ar
+
+Há dois caminhos. Comece pelo primeiro: ele já deixa o jogo jogável, e o segundo só acrescenta o endereço do GitHub Pages.
 
 ## Caminho 1: tudo no host (um endereço só)
 
