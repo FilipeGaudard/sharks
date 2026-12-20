@@ -67,7 +67,7 @@ gh workflow run pages.yml --repo eunathhan/sharks
 
 O workflow roda sozinho a cada push na `main` que mexa em `frontend/`. Ele só publica a partir da `main`, então o branch com a nova arquitetura precisa ser mesclado antes.
 
-Se a variável `VITE_API_URL` não existir, o workflow para com uma mensagem de erro em vez de publicar um site que não conecta.
+Enquanto a variável `VITE_API_URL` não existir, o workflow é pulado e não publica nada. O site que já está no ar (a versão antiga, P2P) continua como está.
 
 ## Conferir se deu certo
 

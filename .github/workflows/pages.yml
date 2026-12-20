@@ -1,8 +1,9 @@
 name: Publicar o site no GitHub Pages
 
 # Publica só o frontend. O servidor Go e o banco ficam em outro host (veja docs/DEPLOY.md).
-# Precisa da variável de repositório VITE_API_URL com o endereço do servidor,
-# por exemplo https://sharks.onrender.com (sem barra no fim).
+# Só publica quando existe a variável de repositório VITE_API_URL com o endereço
+# do servidor (sem barra no fim). Enquanto ela não existir, nada é publicado
+# e o site antigo continua no ar.
 
 on:
   push:
@@ -21,18 +22,14 @@ concurrency:
 
 jobs:
   build:
+    # Sem o endereço do servidor não há o que publicar: o job é pulado e o site
+    # que já está no ar continua como está.
+    if: ${{ vars.VITE_API_URL != '' }}
     runs-on: ubuntu-latest
     defaults:
       run:
         working-directory: frontend
     steps:
-      - name: Conferir o endereço do servidor
-        working-directory: .
-        run: |
-          if [ -z "${{ vars.VITE_API_URL }}" ]; then
-            echo "::error::Defina a variável de repositório VITE_API_URL com o endereço do servidor (Settings > Secrets and variables > Actions > Variables)."
-            exit 1
-          fi
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
